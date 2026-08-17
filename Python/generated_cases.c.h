@@ -1662,6 +1662,24 @@
                     }
                 }
                 assert((res_o != NULL) ^ (_PyErr_Occurred(tstate) != NULL));
+                if (res_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    PyObject *_ophis_argtup = PyTuple_New(total_args);
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (_ophis_argtup != NULL) {
+                        for (int _i = 0; _i < total_args; _i++) {
+                            _PyFrame_SetStackPointer(frame, stack_pointer);
+                            PyTuple_SET_ITEM(_ophis_argtup, _i,
+                                Py_NewRef(PyStackRef_AsPyObjectBorrow(arguments[_i])));
+                            stack_pointer = _PyFrame_GetStackPointer(frame);
+                        }
+                        PyObject *_ophis_ops[] = {callable_o, _ophis_argtup};
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
+                        Py_DECREF(_ophis_argtup);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
+                }
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 _PyStackRef tmp;
                 for (int _i = oparg; --_i >= 0;) {
@@ -6532,6 +6550,24 @@
                     }
                 }
                 assert((res_o != NULL) ^ (_PyErr_Occurred(tstate) != NULL));
+                if (res_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    PyObject *_ophis_argtup = PyTuple_New(total_args);
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (_ophis_argtup != NULL) {
+                        for (int _i = 0; _i < total_args; _i++) {
+                            _PyFrame_SetStackPointer(frame, stack_pointer);
+                            PyTuple_SET_ITEM(_ophis_argtup, _i,
+                                Py_NewRef(PyStackRef_AsPyObjectBorrow(arguments[_i])));
+                            stack_pointer = _PyFrame_GetStackPointer(frame);
+                        }
+                        PyObject *_ophis_ops[] = {callable_o, _ophis_argtup};
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
+                        Py_DECREF(_ophis_argtup);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
+                }
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 _PyStackRef tmp;
                 for (int _i = oparg; --_i >= 0;) {

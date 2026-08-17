@@ -3815,6 +3815,23 @@ dummy_func(
                 }
             }
             assert((res_o != NULL) ^ (_PyErr_Occurred(tstate) != NULL));
+            if (res_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                /* Ophis: resolve hook for a failing call (non-inlined path:
+                 * builtins, C functions, non-callables). operands are
+                 * (callable, (args...)); the arg stackrefs are still alive
+                 * (DECREF_INPUTS is below). Gated to TypeError -- a callable
+                 * that ran and raised something else is a real error. */
+                PyObject *_ophis_argtup = PyTuple_New(total_args);
+                if (_ophis_argtup != NULL) {
+                    for (int _i = 0; _i < total_args; _i++) {
+                        PyTuple_SET_ITEM(_ophis_argtup, _i,
+                            Py_NewRef(PyStackRef_AsPyObjectBorrow(arguments[_i])));
+                    }
+                    PyObject *_ophis_ops[] = {callable_o, _ophis_argtup};
+                    res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
+                    Py_DECREF(_ophis_argtup);
+                }
+            }
             DECREF_INPUTS();
             ERROR_IF(res_o == NULL);
             res = PyStackRef_FromPyObjectSteal(res_o);
