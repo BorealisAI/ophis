@@ -62,7 +62,21 @@
                 PyObject *res_o = _PyEval_BinaryOps[oparg](lhs_o, rhs_o);
                 stack_pointer = _PyFrame_GetStackPointer(frame);
                 if (res_o == NULL) {
-                    JUMP_TO_LABEL(error);
+                    int _ophis_subscr = (oparg == NB_SUBSCR);
+                    if (_ophis_subscr
+                        ? (_PyErr_ExceptionMatches(tstate, PyExc_LookupError)
+                           || _PyErr_ExceptionMatches(tstate, PyExc_TypeError))
+                    : _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                        PyObject *_ophis_ops[] = {lhs_o, rhs_o};
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        res_o = _PyOphis_TryResolve(tstate, frame,
+                            _ophis_subscr ? "subscript" : "binary_op",
+                            _ophis_ops, 2);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
+                    if (res_o == NULL) {
+                        JUMP_TO_LABEL(error);
+                    }
                 }
                 res = PyStackRef_FromPyObjectSteal(res_o);
                 _PyFrame_SetStackPointer(frame, stack_pointer);

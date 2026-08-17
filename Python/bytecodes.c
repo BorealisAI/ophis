@@ -5078,7 +5078,23 @@ dummy_func(
             assert(_PyEval_BinaryOps[oparg]);
             PyObject *res_o = _PyEval_BinaryOps[oparg](lhs_o, rhs_o);
             if (res_o == NULL) {
-                ERROR_NO_POP();
+                /* Ophis: resolve hook for a failing binary op. NB_SUBSCR is
+                 * a subscript (d[k]); everything else is arithmetic. lhs/rhs
+                 * are still alive (DECREF_INPUTS is below). Subscript resolves
+                 * a Key/Index/TypeError; arithmetic resolves a TypeError. */
+                int _ophis_subscr = (oparg == NB_SUBSCR);
+                if (_ophis_subscr
+                        ? (_PyErr_ExceptionMatches(tstate, PyExc_LookupError)
+                           || _PyErr_ExceptionMatches(tstate, PyExc_TypeError))
+                        : _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                    PyObject *_ophis_ops[] = {lhs_o, rhs_o};
+                    res_o = _PyOphis_TryResolve(tstate, frame,
+                                _ophis_subscr ? "subscript" : "binary_op",
+                                _ophis_ops, 2);
+                }
+                if (res_o == NULL) {
+                    ERROR_NO_POP();
+                }
             }
             res = PyStackRef_FromPyObjectSteal(res_o);
             DECREF_INPUTS();
