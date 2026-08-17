@@ -356,6 +356,13 @@ expr_ty _PyPegen_FetchRawForm(Parser *p, int, int, int, int);
 expr_ty _PyPegen_ensure_imaginary(Parser *p, expr_ty);
 expr_ty _PyPegen_ensure_real(Parser *p, expr_ty);
 asdl_seq *_PyPegen_join_sequences(Parser *, asdl_seq *, asdl_seq *);
+/* Ophis: desugar `posit "<intent>" [given <premises>]` into a
+   __ophis_posit__(intent, names, values) call, and thread an AnnAssign
+   annotation into that call as the contract argument. */
+expr_ty _PyPegen_ophis_posit_call(Parser *p, expr_ty intent, asdl_expr_seq *premises,
+                                   int lineno, int col_offset, int end_lineno,
+                                   int end_col_offset, PyArena *arena);
+expr_ty _PyPegen_ophis_posit_contract(Parser *p, expr_ty rhs, expr_ty annotation);
 int _PyPegen_check_barry_as_flufl(Parser *, Token *);
 int _PyPegen_check_legacy_stmt(Parser *p, expr_ty t);
 ResultTokenWithMetadata *_PyPegen_check_fstring_conversion(Parser *p, Token *, expr_ty t);

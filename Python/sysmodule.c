@@ -1432,6 +1432,70 @@ static PyStructSequence_Desc asyncgen_hooks_desc = {
     2
 };
 
+/* --- Ophis: registration surface for the resume hook ------------------ */
+/* The hook is per-interpreter state (PyInterpreterState.ophis_resume_hook;
+   see _PyOphis_TryResume in Python/ceval.c). */
+static PyObject *
+sys__ophis_set_resume_hook(PyObject *self, PyObject *hook)
+{
+    if (hook != Py_None && !PyCallable_Check(hook)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "resume hook must be callable or None");
+        return NULL;
+    }
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    if (hook == Py_None) {
+        Py_CLEAR(interp->ophis_resume_hook);
+    }
+    else {
+        Py_XSETREF(interp->ophis_resume_hook, Py_NewRef(hook));
+    }
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+sys__ophis_get_resume_hook(PyObject *self, PyObject *unused)
+{
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    if (interp->ophis_resume_hook == NULL) {
+        Py_RETURN_NONE;
+    }
+    return Py_NewRef(interp->ophis_resume_hook);
+}
+
+/* The volition resolver is the proactive sibling of the resume hook: the
+   hidden __ophis_posit__ builtin (Python/bltinmodule.c), which every
+   `posit` expression desugars to, calls it as
+   resolver(intent, context, frame, contract). */
+static PyObject *
+sys__ophis_set_volition_resolver(PyObject *self, PyObject *resolver)
+{
+    if (resolver != Py_None && !PyCallable_Check(resolver)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "volition resolver must be callable or None");
+        return NULL;
+    }
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    if (resolver == Py_None) {
+        Py_CLEAR(interp->ophis_volition_resolver);
+    }
+    else {
+        Py_XSETREF(interp->ophis_volition_resolver, Py_NewRef(resolver));
+    }
+    Py_RETURN_NONE;
+}
+
+static PyObject *
+sys__ophis_get_volition_resolver(PyObject *self, PyObject *unused)
+{
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    if (interp->ophis_volition_resolver == NULL) {
+        Py_RETURN_NONE;
+    }
+    return Py_NewRef(interp->ophis_volition_resolver);
+}
+/* ---------------------------------------------------------------------- */
+
 static PyObject *
 sys_set_asyncgen_hooks(PyObject *self, PyObject *args, PyObject *kw)
 {
@@ -2875,6 +2939,14 @@ static PyMethodDef sys_methods[] = {
     SYS_GET_COROUTINE_ORIGIN_TRACKING_DEPTH_METHODDEF
     {"set_asyncgen_hooks", _PyCFunction_CAST(sys_set_asyncgen_hooks),
      METH_VARARGS | METH_KEYWORDS, set_asyncgen_hooks_doc},
+    {"_ophis_set_resume_hook", sys__ophis_set_resume_hook, METH_O,
+     PyDoc_STR("Ophis spike: set (or clear with None) the NameError resume hook.")},
+    {"_ophis_get_resume_hook", sys__ophis_get_resume_hook, METH_NOARGS,
+     PyDoc_STR("Ophis spike: return the current resume hook, or None.")},
+    {"_ophis_set_volition_resolver", sys__ophis_set_volition_resolver, METH_O,
+     PyDoc_STR("Ophis: set (or clear with None) the resolver `posit` expressions call.")},
+    {"_ophis_get_volition_resolver", sys__ophis_get_volition_resolver, METH_NOARGS,
+     PyDoc_STR("Ophis: return the current volition resolver, or None.")},
     SYS_GET_ASYNCGEN_HOOKS_METHODDEF
     SYS_GETANDROIDAPILEVEL_METHODDEF
     SYS_ACTIVATE_STACK_TRAMPOLINE_METHODDEF

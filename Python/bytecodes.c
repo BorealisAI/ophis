@@ -2302,7 +2302,14 @@ dummy_func(
             }
             else {
                 /* Classic, pushes one value. */
-                PyObject *attr_o = PyObject_GetAttr(PyStackRef_AsPyObjectBorrow(owner), name);
+                PyObject *owner_o = PyStackRef_AsPyObjectBorrow(owner);
+                PyObject *attr_o = PyObject_GetAttr(owner_o, name);
+                if (attr_o == NULL
+                    && _PyErr_ExceptionMatches(tstate, PyExc_AttributeError)) {
+                    /* Ophis: resume hook for a genuine missing-attribute miss;
+                     * owner_o is still alive here (closed just below). */
+                    attr_o = _PyOphis_TryResume(tstate, frame, name, owner_o);
+                }
                 PyStackRef_CLOSE(owner);
                 ERROR_IF(attr_o == NULL);
                 attr = PyStackRef_FromPyObjectSteal(attr_o);

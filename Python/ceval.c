@@ -1062,6 +1062,94 @@ extern void _PyUOpPrint(const _PyUOpInstruction *uop);
 #endif
 
 
+/* --- Ophis: repair-and-resume hook for NameError/AttributeError ------- */
+/* The hook lives on PyInterpreterState (interp->ophis_resume_hook); NULL
+ * (the default) means stock CPython behavior.  When set to a callable:
+ *   - a failing LOAD_GLOBAL / LOAD_NAME lookup calls hook(name, frame)
+ *   - a failing plain-form LOAD_ATTR calls hook(name, frame, obj) with obj
+ *     the object whose attribute was missing
+ * frame is the frame object of the failing frame.  A non-None return value
+ * is used as the lookup result: execution CONTINUES instead of raising. */
+
+/* `obj` is a BORROWED reference (the owner for attribute misses; NULL for
+ * name misses).  Preconditions on exception state:
+ *   - obj == NULL (name miss): no exception may be pending.
+ *   - obj != NULL (attribute miss): the original AttributeError is pending;
+ *     it is stashed while the hook runs and restored on decline.
+ *
+ * Returns a NEW strong reference to the replacement value, or NULL to
+ * decline.  On a NULL return: if the hook itself raised, that exception is
+ * LEFT SET for the caller to propagate (the opcode must not overwrite it
+ * with a NameError, and it replaces the stashed AttributeError); otherwise
+ * the exception state is exactly as on entry and the caller raises (or
+ * propagates) exactly as stock CPython would. */
+PyObject *
+_PyOphis_TryResume(PyThreadState *tstate, _PyInterpreterFrame *frame,
+                    PyObject *name, PyObject *obj)
+{
+    PyInterpreterState *interp = tstate->interp;
+    if (interp->ophis_resume_hook == NULL || interp->ophis_in_resume_hook) {
+        /* Unhooked, or reentrant miss from inside the hook itself. */
+        return NULL;
+    }
+    /* For attribute misses the AttributeError is already fully formed
+     * (with .name/.obj context); stash it so the hook runs with clean
+     * exception state -- calling into Python with an exception set is
+     * illegal. */
+    PyObject *saved_exc = NULL;
+    if (obj != NULL) {
+        assert(_PyErr_ExceptionMatches(tstate, PyExc_AttributeError));
+        saved_exc = _PyErr_GetRaisedException(tstate);
+    }
+    assert(!_PyErr_Occurred(tstate));
+    PyFrameObject *frame_obj = _PyFrame_GetFrameObject(frame);
+    if (frame_obj == NULL) {
+        /* Could not materialize the frame object (MemoryError is set).
+         * Decline: restore the original error if we stashed one (dropping
+         * the MemoryError), else propagate the MemoryError. */
+        if (saved_exc != NULL) {
+            _PyErr_Clear(tstate);
+            _PyErr_SetRaisedException(tstate, saved_exc);
+        }
+        return NULL;
+    }
+    /* _PyFrame_GetFrameObject returns a borrowed reference; hold strong
+     * references across the call so neither the frame object nor the hook
+     * (which the hook itself may unregister while running) can die under
+     * us. */
+    Py_INCREF(frame_obj);
+    PyObject *hook = Py_NewRef(interp->ophis_resume_hook);
+    interp->ophis_in_resume_hook = 1;
+    PyObject *args[3] = {name, (PyObject *)frame_obj, obj};
+    PyObject *result = PyObject_Vectorcall(hook, args,
+                                           obj != NULL ? 3 : 2, NULL);
+    interp->ophis_in_resume_hook = 0;
+    Py_DECREF(hook);
+    Py_DECREF(frame_obj);
+    if (result == NULL) {
+        /* Hook raised: leave its exception set; the caller propagates it
+         * rather than raising NameError/AttributeError.  A stashed
+         * AttributeError is dropped -- the hook's exception replaces it,
+         * matching the LOAD_GLOBAL contract. */
+        assert(_PyErr_Occurred(tstate));
+        Py_XDECREF(saved_exc);
+        return NULL;
+    }
+    if (result == Py_None) {
+        /* Hook declined; restore the original error if any. */
+        Py_DECREF(result);
+        if (saved_exc != NULL) {
+            _PyErr_SetRaisedException(tstate, saved_exc);
+        }
+        return NULL;
+    }
+    /* Repaired: the stashed error (if any) is consumed. */
+    Py_XDECREF(saved_exc);
+    return result;   /* new strong reference, becomes the opcode's result */
+}
+/* ---------------------------------------------------------------------- */
+
+
 /* Disable unused label warnings.  They are handy for debugging, even
    if computed gotos aren't used. */
 
@@ -3608,10 +3696,16 @@ _PyEval_LoadGlobalStackRef(PyObject *globals, PyObject *builtins, PyObject *name
                                     (PyDictObject *)builtins,
                                     name, writeto);
         if (PyStackRef_IsNull(*writeto) && !PyErr_Occurred()) {
-            /* _PyDict_LoadGlobal() returns NULL without raising
-                * an exception if the key doesn't exist */
-            _PyEval_FormatExcCheckArg(PyThreadState_GET(), PyExc_NameError,
-                                        NAME_ERROR_MSG, name);
+            /* Ophis: resume hook may supply a value for a global miss. */
+            PyThreadState *tstate = PyThreadState_GET();
+            PyObject *v = _PyOphis_TryResume(tstate, tstate->current_frame, name, NULL);
+            if (v != NULL) {
+                *writeto = PyStackRef_FromPyObjectSteal(v);
+            }
+            else if (!_PyErr_Occurred(tstate)) {
+                _PyEval_FormatExcCheckArg(tstate, PyExc_NameError,
+                                            NAME_ERROR_MSG, name);
+            }
         }
     }
     else {
@@ -3629,11 +3723,18 @@ _PyEval_LoadGlobalStackRef(PyObject *globals, PyObject *builtins, PyObject *name
                 return;
             }
             if (res == NULL) {
-                _PyEval_FormatExcCheckArg(
-                            PyThreadState_GET(), PyExc_NameError,
-                            NAME_ERROR_MSG, name);
-                *writeto = PyStackRef_NULL;
-                return;
+                /* Ophis: resume hook may supply a value (slow path). */
+                PyThreadState *tstate2 = PyThreadState_GET();
+                res = _PyOphis_TryResume(tstate2, tstate2->current_frame, name, NULL);
+                if (res == NULL) {
+                    if (!_PyErr_Occurred(tstate2)) {
+                        _PyEval_FormatExcCheckArg(
+                                    tstate2, PyExc_NameError,
+                                    NAME_ERROR_MSG, name);
+                    }
+                    *writeto = PyStackRef_NULL;
+                    return;
+                }
             }
         }
         *writeto = PyStackRef_FromPyObjectSteal(res);
@@ -3690,9 +3791,13 @@ _PyEval_LoadName(PyThreadState *tstate, _PyInterpreterFrame *frame, PyObject *na
         return NULL;
     }
     if (value == NULL) {
-        _PyEval_FormatExcCheckArg(
-                    tstate, PyExc_NameError,
-                    NAME_ERROR_MSG, name);
+        /* Ophis: resume hook may supply a value instead of raising. */
+        value = _PyOphis_TryResume(tstate, frame, name, NULL);
+        if (value == NULL && !_PyErr_Occurred(tstate)) {
+            _PyEval_FormatExcCheckArg(
+                        tstate, PyExc_NameError,
+                        NAME_ERROR_MSG, name);
+        }
     }
     return value;
 }

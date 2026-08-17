@@ -973,6 +973,20 @@ struct _is {
     Py_ssize_t sys_tracing_threads; /* Count of threads with c_tracefunc set */
     PyObject *monitoring_callables[PY_MONITORING_TOOL_IDS][_PY_MONITORING_EVENTS];
     PyObject *monitoring_tool_names[PY_MONITORING_TOOL_IDS];
+
+    /* Ophis repair-and-resume hook (see _PyOphis_TryResume in
+       Python/ceval.c).  NULL (the default -- interpreter states are
+       zero-filled at allocation) means stock behavior; set via
+       sys._ophis_set_resume_hook, cleared at interpreter teardown. */
+    PyObject *ophis_resume_hook;
+    /* Reentrancy guard: nonzero while ophis_resume_hook is executing. */
+    int ophis_in_resume_hook;
+    /* Ophis volition resolver: the callable the hidden __ophis_posit__
+       builtin (the `posit` expression's desugaring target) invokes as
+       resolver(intent, context, frame, contract).  NULL by default (zero-
+       filled at allocation) -- an unresolved posit raises RuntimeError;
+       set via sys._ophis_set_volition_resolver, cleared at teardown. */
+    PyObject *ophis_volition_resolver;
     uintptr_t monitoring_tool_versions[PY_MONITORING_TOOL_IDS];
 
     struct _Py_interp_cached_objects cached_objects;

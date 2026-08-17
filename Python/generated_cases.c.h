@@ -8023,9 +8023,16 @@
                     }
                 }
                 else {
+                    PyObject *owner_o = PyStackRef_AsPyObjectBorrow(owner);
                     _PyFrame_SetStackPointer(frame, stack_pointer);
-                    PyObject *attr_o = PyObject_GetAttr(PyStackRef_AsPyObjectBorrow(owner), name);
+                    PyObject *attr_o = PyObject_GetAttr(owner_o, name);
                     stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (attr_o == NULL
+                        && _PyErr_ExceptionMatches(tstate, PyExc_AttributeError)) {
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        attr_o = _PyOphis_TryResume(tstate, frame, name, owner_o);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
                     stack_pointer += -1;
                     assert(WITHIN_STACK_BOUNDS());
                     _PyFrame_SetStackPointer(frame, stack_pointer);

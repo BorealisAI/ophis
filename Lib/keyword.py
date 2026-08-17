@@ -56,7 +56,9 @@ kwlist = [
 softkwlist = [
     '_',
     'case',
+    'given',
     'match',
+    'posit',
     'type'
 ]
 

@@ -251,6 +251,104 @@ PyDoc_STRVAR(build_class_doc,
 \n\
 Internal helper function used by the class statement.");
 
+/* --- Ophis: the hidden builtin every `posit` expression calls ---------- */
+
+/* `posit "<intent>" [given <premises>]` desugars at parse time (see
+   _PyPegen_ophis_posit_call in Parser/action_helpers.c) into
+
+       __ophis_posit__(intent, (name, ...), (value, ...)[, contract])
+
+   -- the `class` -> __build_class__ precedent: no new AST node, no new
+   opcode.  This function zips the premise names and values into a context
+   tuple of (name, value) pairs, captures the CALLER's frame (builtins push
+   no frame of their own, so PyEval_GetFrame() is the posit site), and calls
+   the per-interpreter volition resolver registered via
+   sys._ophis_set_volition_resolver as
+
+       resolver(intent, context, frame, contract)
+
+   With no resolver registered a posit FAILS LOUD (RuntimeError): unlike a
+   resume-hook decline there is no original error to fall back to -- the
+   program asked for a value it has no other way to get. */
+static PyObject *
+builtin___ophis_posit__(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
+{
+    if (nargs < 3 || nargs > 4) {
+        PyErr_Format(PyExc_TypeError,
+                     "__ophis_posit__ expected 3 or 4 arguments, got %zd", nargs);
+        return NULL;
+    }
+    PyObject *intent = args[0];
+    PyObject *names = args[1];
+    PyObject *values = args[2];
+    PyObject *contract = nargs == 4 ? args[3] : Py_None;
+
+    if (!PyUnicode_Check(intent)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "__ophis_posit__: intent must be a string");
+        return NULL;
+    }
+    if (!PyTuple_Check(names) || !PyTuple_Check(values)
+        || PyTuple_GET_SIZE(names) != PyTuple_GET_SIZE(values)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "__ophis_posit__: names and values must be tuples "
+                        "of equal length");
+        return NULL;
+    }
+
+    PyInterpreterState *interp = _PyInterpreterState_GET();
+    PyObject *resolver = interp->ophis_volition_resolver;
+    if (resolver == NULL) {
+        PyErr_Format(PyExc_RuntimeError,
+                     "posit %R could not be resolved: no volition resolver is "
+                     "registered (call sys._ophis_set_volition_resolver(fn), "
+                     "e.g. via ophis.substrate.volition.install(brain))",
+                     intent);
+        return NULL;
+    }
+    /* Hold the resolver strongly across the call: resolving runs arbitrary
+       Python which may re-register or clear the interpreter field. */
+    Py_INCREF(resolver);
+
+    Py_ssize_t n = PyTuple_GET_SIZE(names);
+    PyObject *context = PyTuple_New(n);
+    if (context == NULL) {
+        Py_DECREF(resolver);
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *pair = PyTuple_Pack(2, PyTuple_GET_ITEM(names, i),
+                                      PyTuple_GET_ITEM(values, i));
+        if (pair == NULL) {
+            Py_DECREF(context);
+            Py_DECREF(resolver);
+            return NULL;
+        }
+        PyTuple_SET_ITEM(context, i, pair);
+    }
+
+    /* The caller's frame -- the posit site.  Borrowed; NULL only when there
+       is no Python frame at all (a direct C-level call), in which case the
+       resolver sees None. */
+    PyFrameObject *frame = PyEval_GetFrame();
+    PyObject *frame_obj = frame == NULL ? Py_None : (PyObject *)frame;
+    Py_INCREF(frame_obj);
+
+    PyObject *stack[4] = {intent, context, frame_obj, contract};
+    PyObject *result = PyObject_Vectorcall(resolver, stack, 4, NULL);
+
+    Py_DECREF(frame_obj);
+    Py_DECREF(context);
+    Py_DECREF(resolver);
+    return result;
+}
+
+PyDoc_STRVAR(ophis_posit_doc,
+"__ophis_posit__(intent, names, values, contract=None, /) -> object\n\
+\n\
+Internal helper function used by the `posit` expression.");
+/* ------------------------------------------------------------------------ */
+
 /*[clinic input]
 __import__ as builtin___import__
 
@@ -3359,6 +3457,8 @@ PyTypeObject PyZip_Type = {
 static PyMethodDef builtin_methods[] = {
     {"__build_class__", _PyCFunction_CAST(builtin___build_class__),
      METH_FASTCALL | METH_KEYWORDS, build_class_doc},
+    {"__ophis_posit__", _PyCFunction_CAST(builtin___ophis_posit__),
+     METH_FASTCALL, ophis_posit_doc},
     BUILTIN___IMPORT___METHODDEF
     BUILTIN_ABS_METHODDEF
     BUILTIN_ALL_METHODDEF

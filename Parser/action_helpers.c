@@ -1985,3 +1985,132 @@ _PyPegen_register_stmts(Parser *p, asdl_stmt_seq* stmts) {
     p->last_stmt_location.end_col_offset = last_stmt->end_col_offset;
     return stmts;
 }
+
+/* --- Ophis: the `posit` expression's desugaring ------------------------ */
+
+/* Build the Call node a `posit "<intent>" [given <premises>]` expression
+   desugars to:
+
+       __ophis_posit__(intent, (name, ...), (value, ...))
+
+   No new AST node and no new opcode -- the `class` -> __build_class__
+   precedent. Each premise contributes its expression as a value and a
+   best-effort *name* the engine uses to label it in the eval namespace and
+   the brain's context snapshot: a bare NAME uses its identifier, an
+   attribute access uses the attribute name (`given self.customer` ->
+   "customer"), anything else falls back to a positional "given_<i>". */
+expr_ty
+_PyPegen_ophis_posit_call(Parser *p, expr_ty intent, asdl_expr_seq *premises,
+                           int lineno, int col_offset, int end_lineno,
+                           int end_col_offset, PyArena *arena)
+{
+    Py_ssize_t n = premises == NULL ? 0 : asdl_seq_LEN(premises);
+
+    asdl_expr_seq *names = _Py_asdl_expr_seq_new(n, arena);
+    if (names == NULL) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        expr_ty prem = asdl_seq_GET(premises, i);
+        PyObject *name_obj;
+        if (prem->kind == Name_kind) {
+            /* Identifiers are arena-tracked; sharing one between the Name
+               node and this Constant is safe (the arena outlives the parse,
+               and compilation increfs constants into co_consts). */
+            name_obj = prem->v.Name.id;
+        }
+        else if (prem->kind == Attribute_kind) {
+            name_obj = prem->v.Attribute.attr;
+        }
+        else {
+            char buf[32];
+            PyOS_snprintf(buf, sizeof(buf), "given_%zd", i);
+            name_obj = _PyPegen_new_identifier(p, buf);
+            if (name_obj == NULL) {
+                return NULL;
+            }
+        }
+        expr_ty name_const = _PyAST_Constant(name_obj, NULL,
+                                             prem->lineno, prem->col_offset,
+                                             prem->end_lineno, prem->end_col_offset,
+                                             arena);
+        if (name_const == NULL) {
+            return NULL;
+        }
+        asdl_seq_SET(names, i, name_const);
+    }
+
+    expr_ty names_tuple = _PyAST_Tuple(names, Load, lineno, col_offset,
+                                       end_lineno, end_col_offset, arena);
+    if (names_tuple == NULL) {
+        return NULL;
+    }
+
+    asdl_expr_seq *values = premises;
+    if (values == NULL) {
+        values = _Py_asdl_expr_seq_new(0, arena);
+        if (values == NULL) {
+            return NULL;
+        }
+    }
+    expr_ty values_tuple = _PyAST_Tuple(values, Load, lineno, col_offset,
+                                        end_lineno, end_col_offset, arena);
+    if (values_tuple == NULL) {
+        return NULL;
+    }
+
+    PyObject *func_id = _PyPegen_new_identifier(p, "__ophis_posit__");
+    if (func_id == NULL) {
+        return NULL;
+    }
+    expr_ty func = _PyAST_Name(func_id, Load, lineno, col_offset,
+                               end_lineno, end_col_offset, arena);
+    if (func == NULL) {
+        return NULL;
+    }
+
+    asdl_expr_seq *args = _Py_asdl_expr_seq_new(3, arena);
+    if (args == NULL) {
+        return NULL;
+    }
+    asdl_seq_SET(args, 0, intent);
+    asdl_seq_SET(args, 1, names_tuple);
+    asdl_seq_SET(args, 2, values_tuple);
+
+    return _PyAST_Call(func, args, NULL, lineno, col_offset,
+                       end_lineno, end_col_offset, arena);
+}
+
+/* When an annotated assignment's value is a bare posit expression (a
+   3-argument __ophis_posit__ call built above), append the annotation as
+   the call's fourth argument -- the *contract* the volition engine enforces
+   on the decided value (`rate: float = posit ...`). Any other rhs is
+   returned unchanged. The annotation node ends up shared between
+   AnnAssign.annotation and the call; codegen treats nodes as read-only, so
+   the sharing is benign (it merely evaluates the annotation at the call). */
+expr_ty
+_PyPegen_ophis_posit_contract(Parser *p, expr_ty rhs, expr_ty annotation)
+{
+    if (rhs->kind != Call_kind) {
+        return rhs;
+    }
+    expr_ty func = rhs->v.Call.func;
+    if (func->kind != Name_kind
+        || PyUnicode_CompareWithASCIIString(func->v.Name.id, "__ophis_posit__") != 0) {
+        return rhs;
+    }
+    if (asdl_seq_LEN(rhs->v.Call.args) != 3
+        || asdl_seq_LEN(rhs->v.Call.keywords) != 0) {
+        return rhs;
+    }
+    asdl_expr_seq *args = _Py_asdl_expr_seq_new(4, p->arena);
+    if (args == NULL) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < 3; i++) {
+        asdl_seq_SET(args, i, asdl_seq_GET(rhs->v.Call.args, i));
+    }
+    asdl_seq_SET(args, 3, annotation);
+    rhs->v.Call.args = args;
+    return rhs;
+}

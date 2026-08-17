@@ -148,17 +148,28 @@ compound_stmt[stmt_ty]:
 # =================
 
 # NOTE: annotated_rhs may start with 'yield'; yield_expr must start with 'yield'
+# Ophis: when the annotated value is a bare `posit` expression (already
+# desugared to a __ophis_posit__ call), _PyPegen_ophis_posit_contract
+# threads the annotation into the call as its contract argument
+# (`rate: float = posit ...` -> the engine enforces float on the value).
+# For any other rhs it returns the rhs unchanged.
 assignment[stmt_ty]:
     | a=NAME ':' b=expression c=['=' d=annotated_rhs { d }] {
         CHECK_VERSION(
             stmt_ty,
             6,
             "Variable annotation syntax is",
-            _PyAST_AnnAssign(CHECK(expr_ty, _PyPegen_set_expr_context(p, a, Store)), b, c, 1, EXTRA)
+            _PyAST_AnnAssign(CHECK(expr_ty, _PyPegen_set_expr_context(p, a, Store)),
+                b,
+                (c == NULL ? NULL : CHECK(expr_ty, _PyPegen_ophis_posit_contract(p, c, b))),
+                1, EXTRA)
         ) }
     | a=('(' b=single_target ')' { b }
          | single_subscript_attribute_target) ':' b=expression c=['=' d=annotated_rhs { d }] {
-        CHECK_VERSION(stmt_ty, 6, "Variable annotations syntax is", _PyAST_AnnAssign(a, b, c, 0, EXTRA)) }
+        CHECK_VERSION(stmt_ty, 6, "Variable annotations syntax is",
+            _PyAST_AnnAssign(a, b,
+                (c == NULL ? NULL : CHECK(expr_ty, _PyPegen_ophis_posit_contract(p, c, b))),
+                0, EXTRA)) }
     | a[asdl_expr_seq*]=(z=star_targets '=' { z })+ b=annotated_rhs !'=' tc=[TYPE_COMMENT] {
          _PyAST_Assign(a, b, NEW_TYPE_COMMENT(p, tc), EXTRA) }
     | a=single_target b=augassign ~ c=annotated_rhs {
@@ -706,9 +717,24 @@ expressions[expr_ty]:
 expression[expr_ty] (memo):
     | invalid_expression
     | invalid_legacy_expression
+    | posit_expr
     | a=disjunction 'if' b=disjunction 'else' c=expression { _PyAST_IfExp(b, a, c, EXTRA) }
     | disjunction
     | lambdef
+
+# Ophis: `posit "<intent>" [given <premises>]` -- the volition point.
+# Both `posit` and `given` are SOFT keywords (the match/case precedent):
+# this alternative only matches NAME("posit") immediately followed by a
+# string, a juxtaposition that is never valid stock Python, so both names
+# remain ordinary identifiers everywhere else. The expression desugars at
+# parse time into a plain Call to the hidden builtin
+#   __ophis_posit__(intent, (premise names...), (premise values...))
+# -- no new AST node, no new opcode; the `class` -> __build_class__
+# precedent. The premise list is greedy across commas (like `yield a, b`);
+# parenthesize the posit to stop it. See _PyPegen_ophis_posit_call.
+posit_expr[expr_ty]:
+    | "posit" a=strings b=["given" g[asdl_expr_seq*]=','.expression+ { g }] {
+        _PyPegen_ophis_posit_call(p, a, b, EXTRA) }
 
 yield_expr[expr_ty]:
     | 'yield' 'from' a=expression { _PyAST_YieldFrom(a, EXTRA) }
