@@ -1012,6 +1012,15 @@ dummy_func(
             int rc = PyDict_GetItemRef(dict, sub, &res_o);
             if (rc == 0) {
                 _PyErr_SetKeyError(sub);
+                /* Ophis: resolve hook for a specialized dict-subscript miss.
+                 * The generic _BINARY_OP is bypassed once this line has
+                 * specialized to a dict, so the hook must live here too.
+                 * dict/sub are still alive (DECREF_INPUTS is below). */
+                PyObject *_ophis_ops[] = {dict, sub};
+                res_o = _PyOphis_TryResolve(tstate, frame, "subscript", _ophis_ops, 2);
+                if (res_o != NULL) {
+                    rc = 1;   /* resolved: treat as found */
+                }
             }
             DECREF_INPUTS();
             ERROR_IF(rc <= 0); // not found or error

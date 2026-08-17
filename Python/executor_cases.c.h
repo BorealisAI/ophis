@@ -1509,6 +1509,13 @@
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 _PyErr_SetKeyError(sub);
                 stack_pointer = _PyFrame_GetStackPointer(frame);
+                PyObject *_ophis_ops[] = {dict, sub};
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                res_o = _PyOphis_TryResolve(tstate, frame, "subscript", _ophis_ops, 2);
+                stack_pointer = _PyFrame_GetStackPointer(frame);
+                if (res_o != NULL) {
+                    rc = 1;
+                }
             }
             _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyStackRef tmp = sub_st;
