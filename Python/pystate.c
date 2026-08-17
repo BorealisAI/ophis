@@ -873,9 +873,9 @@ interpreter_clear(PyInterpreterState *interp, PyThreadState *tstate)
     // gh-140257: Threads have already been cleared, but daemon threads may
     // still access eval_breaker atomically via take_gil() right before they
     // hang. Use an atomic store to prevent data races during finalization.
-    /* Ophis: drop the interpreter's resume hook and volition resolver. */
-    Py_CLEAR(interp->ophis_resume_hook);
-    interp->ophis_in_resume_hook = 0;
+    /* Ophis: drop the interpreter's resolve hook and volition resolver. */
+    Py_CLEAR(interp->ophis_resolve_hook);
+    interp->ophis_in_resolve_hook = 0;
     Py_CLEAR(interp->ophis_volition_resolver);
     interp->ceval.instrumentation_version = 0;
     _Py_atomic_store_uintptr(&tstate->eval_breaker, 0);

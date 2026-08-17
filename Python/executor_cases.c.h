@@ -3206,8 +3206,9 @@
                 stack_pointer = _PyFrame_GetStackPointer(frame);
                 if (attr_o == NULL
                     && _PyErr_ExceptionMatches(tstate, PyExc_AttributeError)) {
+                    PyObject *_ophis_ops[] = {owner_o, name};
                     _PyFrame_SetStackPointer(frame, stack_pointer);
-                    attr_o = _PyOphis_TryResume(tstate, frame, name, owner_o);
+                    attr_o = _PyOphis_TryResolve(tstate, frame, "load_attr", _ophis_ops, 2);
                     stack_pointer = _PyFrame_GetStackPointer(frame);
                 }
                 stack_pointer += -1;

@@ -974,13 +974,13 @@ struct _is {
     PyObject *monitoring_callables[PY_MONITORING_TOOL_IDS][_PY_MONITORING_EVENTS];
     PyObject *monitoring_tool_names[PY_MONITORING_TOOL_IDS];
 
-    /* Ophis repair-and-resume hook (see _PyOphis_TryResume in
+    /* Ophis repair-and-resolve hook (see _PyOphis_TryResolve in
        Python/ceval.c).  NULL (the default -- interpreter states are
        zero-filled at allocation) means stock behavior; set via
-       sys._ophis_set_resume_hook, cleared at interpreter teardown. */
-    PyObject *ophis_resume_hook;
-    /* Reentrancy guard: nonzero while ophis_resume_hook is executing. */
-    int ophis_in_resume_hook;
+       sys._ophis_set_resolve_hook, cleared at interpreter teardown. */
+    PyObject *ophis_resolve_hook;
+    /* Reentrancy guard: nonzero while ophis_resolve_hook is executing. */
+    int ophis_in_resolve_hook;
     /* Ophis volition resolver: the callable the hidden __ophis_posit__
        builtin (the `posit` expression's desugaring target) invokes as
        resolver(intent, context, frame, contract).  NULL by default (zero-

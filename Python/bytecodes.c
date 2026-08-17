@@ -2308,7 +2308,8 @@ dummy_func(
                     && _PyErr_ExceptionMatches(tstate, PyExc_AttributeError)) {
                     /* Ophis: resume hook for a genuine missing-attribute miss;
                      * owner_o is still alive here (closed just below). */
-                    attr_o = _PyOphis_TryResume(tstate, frame, name, owner_o);
+                    PyObject *_ophis_ops[] = {owner_o, name};
+                    attr_o = _PyOphis_TryResolve(tstate, frame, "load_attr", _ophis_ops, 2);
                 }
                 PyStackRef_CLOSE(owner);
                 ERROR_IF(attr_o == NULL);

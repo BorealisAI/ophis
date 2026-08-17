@@ -289,12 +289,13 @@ PyAPI_FUNC(int) _PyEval_ExceptionGroupMatch(_PyInterpreterFrame *, PyObject* exc
 PyAPI_FUNC(void) _PyEval_FormatAwaitableError(PyThreadState *tstate, PyTypeObject *type, int oparg);
 PyAPI_FUNC(void) _PyEval_FormatExcCheckArg(PyThreadState *tstate, PyObject *exc, const char *format_str, PyObject *obj);
 
-/* Ophis repair-and-resume hook (see Python/ceval.c).  The hook itself is
-   stored per-interpreter: PyInterpreterState.ophis_resume_hook. */
-PyAPI_FUNC(PyObject *) _PyOphis_TryResume(PyThreadState *tstate,
-                                           struct _PyInterpreterFrame *frame,
-                                           PyObject *name,
-                                           PyObject *obj);
+/* Ophis generalized resolve hook (see Python/ceval.c).  Stored per-
+   interpreter: PyInterpreterState.ophis_resolve_hook. */
+PyAPI_FUNC(PyObject *) _PyOphis_TryResolve(PyThreadState *tstate,
+                                            struct _PyInterpreterFrame *frame,
+                                            const char *op_id,
+                                            PyObject **operands,
+                                            Py_ssize_t nops);
 PyAPI_FUNC(void) _PyEval_FormatExcUnbound(PyThreadState *tstate, PyCodeObject *co, int oparg);
 PyAPI_FUNC(void) _PyEval_FormatKwargsError(PyThreadState *tstate, PyObject *func, PyObject *kwargs);
 PyAPI_FUNC(PyObject *) _PyEval_ImportFrom(PyThreadState *, PyObject *, PyObject *);
