@@ -4719,6 +4719,20 @@ dummy_func(
                     }
                 }
             }
+            if (res_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                /* Ophis: resolve a failing keyword call. operands=(callable, args);
+                 * the arg stackrefs are still alive (DECREF_INPUTS is below). */
+                PyObject *_ophis_argtup = PyTuple_New(total_args);
+                if (_ophis_argtup != NULL) {
+                    for (int _i = 0; _i < total_args; _i++) {
+                        PyTuple_SET_ITEM(_ophis_argtup, _i,
+                            Py_NewRef(PyStackRef_AsPyObjectBorrow(arguments[_i])));
+                    }
+                    PyObject *_ophis_ops[] = {callable_o, _ophis_argtup};
+                    res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
+                    Py_DECREF(_ophis_argtup);
+                }
+            }
             DECREF_INPUTS();
             ERROR_IF(res_o == NULL);
             res = PyStackRef_FromPyObjectSteal(res_o);
@@ -4959,6 +4973,12 @@ dummy_func(
                 PyObject *kwargs = PyStackRef_AsPyObjectBorrow(kwargs_st);
                 assert(kwargs == NULL || PyDict_CheckExact(kwargs));
                 result_o = PyObject_Call(func, callargs, kwargs);
+                if (result_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
+                    /* Ophis: resolve a failing *args/**kwargs call; func/callargs
+                     * are still alive (closed below). operands=(callable, args). */
+                    PyObject *_ophis_ops[] = {func, callargs};
+                    result_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
+                }
             }
             PyStackRef_XCLOSE(kwargs_st);
             PyStackRef_CLOSE(callargs_st);
