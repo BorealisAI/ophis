@@ -265,13 +265,21 @@ dummy_func(
         inst(LOAD_FAST_CHECK, (-- value)) {
             _PyStackRef value_s = GETLOCAL(oparg);
             if (PyStackRef_IsNull(value_s)) {
+                PyObject *_ophis_name = PyTuple_GetItem(
+                    _PyFrame_GetCode(frame)->co_localsplusnames, oparg);
                 _PyEval_FormatExcCheckArg(tstate, PyExc_UnboundLocalError,
-                    UNBOUNDLOCAL_ERROR_MSG,
-                    PyTuple_GetItem(_PyFrame_GetCode(frame)->co_localsplusnames, oparg)
-                );
-                ERROR_IF(true);
+                    UNBOUNDLOCAL_ERROR_MSG, _ophis_name);
+                /* Ophis: resolve an unbound local with a model value. */
+                PyObject *_ophis_ops[] = {_ophis_name};
+                PyObject *_ophis_v = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                if (_ophis_v == NULL) {
+                    ERROR_IF(true);
+                }
+                value = PyStackRef_FromPyObjectSteal(_ophis_v);
             }
-            value = PyStackRef_DUP(value_s);
+            else {
+                value = PyStackRef_DUP(value_s);
+            }
         }
 
         replicate(8) pure inst(LOAD_FAST, (-- value)) {
@@ -1725,7 +1733,12 @@ dummy_func(
                             _PyEval_FormatExcCheckArg(tstate, PyExc_NameError,
                                                     NAME_ERROR_MSG, name);
                         }
-                        ERROR_NO_POP();
+                        /* Ophis: resolve a class-body/comprehension name miss. */
+                        PyObject *_ophis_ops[] = {name};
+                        v_o = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                        if (v_o == NULL) {
+                            ERROR_NO_POP();
+                        }
                     }
                 }
                 else {
@@ -1741,7 +1754,11 @@ dummy_func(
                             _PyEval_FormatExcCheckArg(
                                         tstate, PyExc_NameError,
                                         NAME_ERROR_MSG, name);
-                            ERROR_IF(true);
+                            PyObject *_ophis_ops[] = {name};
+                            v_o = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                            if (v_o == NULL) {
+                                ERROR_IF(true);
+                            }
                         }
                     }
                 }
@@ -1910,7 +1927,11 @@ dummy_func(
                 value_o = PyCell_GetRef(cell);
                 if (value_o == NULL) {
                     _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
-                    ERROR_NO_POP();
+                    PyObject *_ophis_ops[] = {name};
+                    value_o = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                    if (value_o == NULL) {
+                        ERROR_NO_POP();
+                    }
                 }
             }
             PyStackRef_CLOSE(class_dict_st);
@@ -1922,7 +1943,14 @@ dummy_func(
             value = _PyCell_GetStackRef(cell);
             if (PyStackRef_IsNull(value)) {
                 _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
-                ERROR_IF(true);
+                PyObject *_ophis_name = PyTuple_GET_ITEM(
+                    _PyFrame_GetCode(frame)->co_localsplusnames, oparg);
+                PyObject *_ophis_ops[] = {_ophis_name};
+                PyObject *_ophis_v = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                if (_ophis_v == NULL) {
+                    ERROR_IF(true);
+                }
+                value = PyStackRef_FromPyObjectSteal(_ophis_v);
             }
         }
 

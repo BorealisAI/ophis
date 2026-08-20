@@ -9189,7 +9189,17 @@
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
                 stack_pointer = _PyFrame_GetStackPointer(frame);
-                JUMP_TO_LABEL(error);
+                PyObject *_ophis_name = PyTuple_GET_ITEM(
+                    _PyFrame_GetCode(frame)->co_localsplusnames, oparg);
+                PyObject *_ophis_ops[] = {_ophis_name};
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                PyObject *_ophis_v = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                stack_pointer = _PyFrame_GetStackPointer(frame);
+                if (_ophis_v == NULL) {
+                    JUMP_TO_LABEL(error);
+                }
+                value = PyStackRef_FromPyObjectSteal(_ophis_v);
+                stack_pointer += -1;
             }
             stack_pointer[0] = value;
             stack_pointer += 1;
@@ -9281,14 +9291,23 @@
             _PyStackRef value_s = GETLOCAL(oparg);
             if (PyStackRef_IsNull(value_s)) {
                 _PyFrame_SetStackPointer(frame, stack_pointer);
+                PyObject *_ophis_name = PyTuple_GetItem(
+                    _PyFrame_GetCode(frame)->co_localsplusnames, oparg);
                 _PyEval_FormatExcCheckArg(tstate, PyExc_UnboundLocalError,
-                    UNBOUNDLOCAL_ERROR_MSG,
-                    PyTuple_GetItem(_PyFrame_GetCode(frame)->co_localsplusnames, oparg)
-                );
+                    UNBOUNDLOCAL_ERROR_MSG, _ophis_name);
                 stack_pointer = _PyFrame_GetStackPointer(frame);
-                JUMP_TO_LABEL(error);
+                PyObject *_ophis_ops[] = {_ophis_name};
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                PyObject *_ophis_v = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                stack_pointer = _PyFrame_GetStackPointer(frame);
+                if (_ophis_v == NULL) {
+                    JUMP_TO_LABEL(error);
+                }
+                value = PyStackRef_FromPyObjectSteal(_ophis_v);
             }
-            value = PyStackRef_DUP(value_s);
+            else {
+                value = PyStackRef_DUP(value_s);
+            }
             stack_pointer[0] = value;
             stack_pointer += 1;
             assert(WITHIN_STACK_BOUNDS());
@@ -9346,7 +9365,13 @@
                     _PyFrame_SetStackPointer(frame, stack_pointer);
                     _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
                     stack_pointer = _PyFrame_GetStackPointer(frame);
-                    JUMP_TO_LABEL(error);
+                    PyObject *_ophis_ops[] = {name};
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    value_o = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (value_o == NULL) {
+                        JUMP_TO_LABEL(error);
+                    }
                 }
             }
             stack_pointer += -1;
@@ -9401,7 +9426,13 @@
                                 NAME_ERROR_MSG, name);
                             stack_pointer = _PyFrame_GetStackPointer(frame);
                         }
-                        JUMP_TO_LABEL(error);
+                        PyObject *_ophis_ops[] = {name};
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        v_o = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                        if (v_o == NULL) {
+                            JUMP_TO_LABEL(error);
+                        }
                     }
                 }
                 else {
@@ -9424,7 +9455,13 @@
                                 tstate, PyExc_NameError,
                                 NAME_ERROR_MSG, name);
                             stack_pointer = _PyFrame_GetStackPointer(frame);
-                            JUMP_TO_LABEL(error);
+                            PyObject *_ophis_ops[] = {name};
+                            _PyFrame_SetStackPointer(frame, stack_pointer);
+                            v_o = _PyOphis_TryResolve(tstate, frame, "load_name", _ophis_ops, 1);
+                            stack_pointer = _PyFrame_GetStackPointer(frame);
+                            if (v_o == NULL) {
+                                JUMP_TO_LABEL(error);
+                            }
                         }
                     }
                 }
