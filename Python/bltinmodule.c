@@ -299,10 +299,23 @@ builtin___ophis_posit__(PyObject *self, PyObject *const *args, Py_ssize_t nargs)
     PyInterpreterState *interp = _PyInterpreterState_GET();
     PyObject *resolver = interp->ophis_volition_resolver;
     if (resolver == NULL) {
+        /* Ophis: self-bootstrap on first use so `posit` needs no import (it is
+           a keyword). Importing the ophis runtime registers the default
+           resolver; the brain still loads lazily on this first posit. */
+        PyObject *mod = PyImport_ImportModule("ophis");
+        if (mod == NULL) {
+            PyErr_Clear();
+        }
+        else {
+            Py_DECREF(mod);
+            resolver = interp->ophis_volition_resolver;
+        }
+    }
+    if (resolver == NULL) {
         PyErr_Format(PyExc_RuntimeError,
                      "posit %R could not be resolved: no volition resolver is "
-                     "registered (call sys._ophis_set_volition_resolver(fn), "
-                     "e.g. via ophis.substrate.volition.install(brain))",
+                     "registered and importing 'ophis' did not register one "
+                     "(is the ophis package on sys.path?)",
                      intent);
         return NULL;
     }
