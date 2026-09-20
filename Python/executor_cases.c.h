@@ -6853,12 +6853,27 @@
                     ? (_PyErr_ExceptionMatches(tstate, PyExc_LookupError)
                            || _PyErr_ExceptionMatches(tstate, PyExc_TypeError))
                 : _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
-                    PyObject *_ophis_ops[] = {lhs_o, rhs_o};
-                    _PyFrame_SetStackPointer(frame, stack_pointer);
-                    res_o = _PyOphis_TryResolve(tstate, frame,
-                        _ophis_subscr ? "subscript" : "binary_op",
-                        _ophis_ops, 2);
-                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (_ophis_subscr) {
+                        PyObject *_ophis_ops[] = {lhs_o, rhs_o};
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        res_o = _PyOphis_TryResolve(tstate, frame, "subscript",
+                            _ophis_ops, 2);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
+                    else {
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        PyObject *_ophis_sym = PyUnicode_FromString(
+                            _PyOphis_BinaryOpSymbols[oparg]);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                        if (_ophis_sym != NULL) {
+                            PyObject *_ophis_ops[] = {lhs_o, rhs_o, _ophis_sym};
+                            _PyFrame_SetStackPointer(frame, stack_pointer);
+                            res_o = _PyOphis_TryResolve(tstate, frame, "binary_op",
+                                _ophis_ops, 3);
+                            Py_DECREF(_ophis_sym);
+                            stack_pointer = _PyFrame_GetStackPointer(frame);
+                        }
+                    }
                 }
                 if (res_o == NULL) {
                     JUMP_TO_ERROR();

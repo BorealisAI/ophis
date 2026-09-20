@@ -3855,19 +3855,22 @@ dummy_func(
             if (res_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
                 /* Ophis: resolve hook for a failing call (non-inlined path:
                  * builtins, C functions, non-callables). operands are
-                 * (callable, (args...)); the arg stackrefs are still alive
-                 * (DECREF_INPUTS is below). Gated to TypeError -- a callable
-                 * that ran and raised something else is a real error. */
+                 * (callable, (args...), {}) -- a plain CALL has no keyword
+                 * arguments; the arg stackrefs are still alive (DECREF_INPUTS
+                 * is below). Gated to TypeError -- a callable that ran and
+                 * raised something else is a real error. */
                 PyObject *_ophis_argtup = PyTuple_New(total_args);
-                if (_ophis_argtup != NULL) {
+                PyObject *_ophis_kwargs = PyDict_New();
+                if (_ophis_argtup != NULL && _ophis_kwargs != NULL) {
                     for (int _i = 0; _i < total_args; _i++) {
                         PyTuple_SET_ITEM(_ophis_argtup, _i,
                             Py_NewRef(PyStackRef_AsPyObjectBorrow(arguments[_i])));
                     }
-                    PyObject *_ophis_ops[] = {callable_o, _ophis_argtup};
-                    res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
-                    Py_DECREF(_ophis_argtup);
+                    PyObject *_ophis_ops[] = {callable_o, _ophis_argtup, _ophis_kwargs};
+                    res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 3);
                 }
+                Py_XDECREF(_ophis_argtup);
+                Py_XDECREF(_ophis_kwargs);
             }
             DECREF_INPUTS();
             ERROR_IF(res_o == NULL);
@@ -4748,18 +4751,33 @@ dummy_func(
                 }
             }
             if (res_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
-                /* Ophis: resolve a failing keyword call. operands=(callable, args);
-                 * the arg stackrefs are still alive (DECREF_INPUTS is below). */
-                PyObject *_ophis_argtup = PyTuple_New(total_args);
-                if (_ophis_argtup != NULL) {
-                    for (int _i = 0; _i < total_args; _i++) {
+                /* Ophis: resolve a failing keyword call. operands are
+                 * (callable, positional_args, {name: value}); the keyword
+                 * values are the trailing stack args, named by kwnames. The
+                 * arg stackrefs are still alive (DECREF_INPUTS is below). */
+                PyObject *_ophis_argtup = PyTuple_New(positional_args);
+                PyObject *_ophis_kwargs = PyDict_New();
+                if (_ophis_argtup != NULL && _ophis_kwargs != NULL) {
+                    int _ok = 1;
+                    for (int _i = 0; _i < positional_args; _i++) {
                         PyTuple_SET_ITEM(_ophis_argtup, _i,
                             Py_NewRef(PyStackRef_AsPyObjectBorrow(arguments[_i])));
                     }
-                    PyObject *_ophis_ops[] = {callable_o, _ophis_argtup};
-                    res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
-                    Py_DECREF(_ophis_argtup);
+                    for (int _i = positional_args; _i < total_args; _i++) {
+                        PyObject *_kw = PyTuple_GET_ITEM(kwnames_o, _i - positional_args);
+                        if (PyDict_SetItem(_ophis_kwargs, _kw,
+                                PyStackRef_AsPyObjectBorrow(arguments[_i])) < 0) {
+                            _ok = 0;
+                            break;
+                        }
+                    }
+                    if (_ok) {
+                        PyObject *_ophis_ops[] = {callable_o, _ophis_argtup, _ophis_kwargs};
+                        res_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 3);
+                    }
                 }
+                Py_XDECREF(_ophis_argtup);
+                Py_XDECREF(_ophis_kwargs);
             }
             DECREF_INPUTS();
             ERROR_IF(res_o == NULL);
@@ -5002,10 +5020,15 @@ dummy_func(
                 assert(kwargs == NULL || PyDict_CheckExact(kwargs));
                 result_o = PyObject_Call(func, callargs, kwargs);
                 if (result_o == NULL && _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
-                    /* Ophis: resolve a failing *args/**kwargs call; func/callargs
-                     * are still alive (closed below). operands=(callable, args). */
-                    PyObject *_ophis_ops[] = {func, callargs};
-                    result_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 2);
+                    /* Ophis: resolve a failing *args/**kwargs call; func/callargs/
+                     * kwargs are still alive (closed below). operands are
+                     * (callable, args, kwargs), kwargs an empty dict when absent. */
+                    PyObject *_ophis_kwargs = kwargs != NULL ? Py_NewRef(kwargs) : PyDict_New();
+                    if (_ophis_kwargs != NULL) {
+                        PyObject *_ophis_ops[] = {func, callargs, _ophis_kwargs};
+                        result_o = _PyOphis_TryResolve(tstate, frame, "call", _ophis_ops, 3);
+                        Py_DECREF(_ophis_kwargs);
+                    }
                 }
             }
             PyStackRef_XCLOSE(kwargs_st);
@@ -5161,10 +5184,23 @@ dummy_func(
                         ? (_PyErr_ExceptionMatches(tstate, PyExc_LookupError)
                            || _PyErr_ExceptionMatches(tstate, PyExc_TypeError))
                         : _PyErr_ExceptionMatches(tstate, PyExc_TypeError)) {
-                    PyObject *_ophis_ops[] = {lhs_o, rhs_o};
-                    res_o = _PyOphis_TryResolve(tstate, frame,
-                                _ophis_subscr ? "subscript" : "binary_op",
-                                _ophis_ops, 2);
+                    if (_ophis_subscr) {
+                        PyObject *_ophis_ops[] = {lhs_o, rhs_o};
+                        res_o = _PyOphis_TryResolve(tstate, frame, "subscript",
+                                                    _ophis_ops, 2);
+                    }
+                    else {
+                        /* Arithmetic carries the operator symbol ("+", "*=")
+                         * as a third operand, from the oparg. */
+                        PyObject *_ophis_sym = PyUnicode_FromString(
+                            _PyOphis_BinaryOpSymbols[oparg]);
+                        if (_ophis_sym != NULL) {
+                            PyObject *_ophis_ops[] = {lhs_o, rhs_o, _ophis_sym};
+                            res_o = _PyOphis_TryResolve(tstate, frame, "binary_op",
+                                                        _ophis_ops, 3);
+                            Py_DECREF(_ophis_sym);
+                        }
+                    }
                 }
                 if (res_o == NULL) {
                     ERROR_NO_POP();

@@ -291,6 +291,7 @@ PyAPI_FUNC(void) _PyEval_FormatExcCheckArg(PyThreadState *tstate, PyObject *exc,
 
 /* Ophis generalized resolve hook (see Python/ceval.c).  Stored per-
    interpreter: PyInterpreterState.ophis_resolve_hook. */
+PyAPI_DATA(const char *const) _PyOphis_BinaryOpSymbols[];
 PyAPI_FUNC(PyObject *) _PyOphis_TryResolve(PyThreadState *tstate,
                                             struct _PyInterpreterFrame *frame,
                                             const char *op_id,

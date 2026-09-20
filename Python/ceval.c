@@ -1079,6 +1079,14 @@ extern void _PyUOpPrint(const _PyUOpInstruction *uop);
  * operation's result and execution CONTINUES) or None to DECLINE, in which
  * case the pending exception is restored (or the normal one is formed by the
  * caller).  A handler that raises replaces the failure with its exception. */
+/* Operator symbols indexed by the BINARY_OP oparg (NB_*), the same order as
+ * Lib/opcode.py's _nb_ops, so a binary_op handler sees `(lhs, rhs, "+")`. */
+const char *const _PyOphis_BinaryOpSymbols[NB_OPARG_LAST + 1] = {
+    "+", "&", "//", "<<", "@", "*", "%", "|", "**", ">>", "-", "/", "^",
+    "+=", "&=", "//=", "<<=", "@=", "*=", "%=", "|=", "**=", ">>=", "-=",
+    "/=", "^=", "[]",
+};
+
 PyObject *
 _PyOphis_TryResolve(PyThreadState *tstate, _PyInterpreterFrame *frame,
                     const char *op_id, PyObject **operands, Py_ssize_t nops)
