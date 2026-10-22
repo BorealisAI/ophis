@@ -1463,6 +1463,32 @@ sys__ophis_get_resolve_hook(PyObject *self, PyObject *unused)
     return Py_NewRef(interp->ophis_resolve_hook);
 }
 
+/* True when a C caller sits between `frame` and its nearest Python caller:
+   the interpreter frame's `previous` is the entry frame that
+   _PyEval_EvalFrameDefault pushes when C re-enters the interpreter (owner ==
+   FRAME_OWNED_BY_INTERPRETER), and that entry frame itself has a Python frame
+   above it.  A top-level script frame (nothing above the entry frame) and a
+   Python-to-Python call (previous is the caller's own frame) both read False.
+   The resolve handler uses this to decline protocol exceptions a C caller
+   such as hasattr() or the iteration protocol would swallow -- catchers the
+   Python exception tables cannot show it. */
+static PyObject *
+sys__ophis_frame_entered_from_c(PyObject *self, PyObject *arg)
+{
+    if (!PyFrame_Check(arg)) {
+        PyErr_Format(PyExc_TypeError,
+                     "expected a frame object, got %.200s", Py_TYPE(arg)->tp_name);
+        return NULL;
+    }
+    _PyInterpreterFrame *f = ((PyFrameObject *)arg)->f_frame;
+    _PyInterpreterFrame *prev = f->previous;
+    if (prev != NULL && prev->owner == FRAME_OWNED_BY_INTERPRETER
+        && prev->previous != NULL) {
+        Py_RETURN_TRUE;
+    }
+    Py_RETURN_FALSE;
+}
+
 /* The volition resolver is the proactive sibling of the resolve hook: the
    hidden __ophis_posit__ builtin (Python/bltinmodule.c), which every
    `posit` expression desugars to, calls it as
@@ -2943,6 +2969,8 @@ static PyMethodDef sys_methods[] = {
      PyDoc_STR("Ophis spike: set (or clear with None) the NameError resolve hook.")},
     {"_ophis_get_resolve_hook", sys__ophis_get_resolve_hook, METH_NOARGS,
      PyDoc_STR("Ophis spike: return the current resolve hook, or None.")},
+    {"_ophis_frame_entered_from_c", sys__ophis_frame_entered_from_c, METH_O,
+     PyDoc_STR("Ophis: True if a C caller sits between this frame and its Python caller.")},
     {"_ophis_set_volition_resolver", sys__ophis_set_volition_resolver, METH_O,
      PyDoc_STR("Ophis: set (or clear with None) the resolver `posit` expressions call.")},
     {"_ophis_get_volition_resolver", sys__ophis_get_volition_resolver, METH_NOARGS,
