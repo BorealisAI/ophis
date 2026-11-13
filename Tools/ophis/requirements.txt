@@ -1,0 +1,7 @@
+# Optional third-party packages ophis imports lazily. Not needed to import ophis.
+llama-cpp-python>=0.3
+huggingface-hub>=0.24
+mcp>=2
+anthropic>=1
+# test runner for Lib/test/test_ophis until the unittest conversion
+pytest>=8
