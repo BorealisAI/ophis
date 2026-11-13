@@ -21,15 +21,18 @@ import os
 import subprocess
 import sys
 import time
+import unittest
 
-import pytest
+from test.support.import_helper import import_module
 
-pytest.importorskip("mcp")
+from test.test_ophis.support import OphisTestCase
+
+import_module("mcp")
 from mcp import ClientSession
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
-needs_fork = pytest.mark.skipif(not hasattr(sys, "_ophis_set_resolve_hook"),
-                                reason="requires the Ophis fork")
+needs_fork = unittest.skipUnless(hasattr(sys, "_ophis_set_resolve_hook"),
+                                 "requires the Ophis fork")
 
 IDLE_APP = """\
 import sys
@@ -59,29 +62,6 @@ main()
 """
 
 
-def _spawn(tmp_path, source, timeout=30):
-    """Start the app in its own process with OPHIS_WORKBENCH=1 and return
-    (process, discovery info) once its server is reachable."""
-    (tmp_path / "app.py").write_text(source)
-    env = {**os.environ, "OPHIS_WORKBENCH": "1",
-           "OPHIS_WORKBENCH_TIMEOUT": "60"}
-    env.pop("OPHIS_WORKBENCH_WAIT", None)
-    proc = subprocess.Popen([sys.executable, "app.py"], cwd=tmp_path, env=env, text=True,
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    discovery = tmp_path / ".ophis" / "workbench.json"
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            out, err = proc.communicate()
-            pytest.fail(f"app exited early ({proc.returncode})\nstdout:\n{out}\nstderr:\n{err}")
-        try:
-            return proc, json.loads(discovery.read_text())
-        except (OSError, ValueError):
-            time.sleep(0.05)
-    proc.kill()
-    pytest.fail("the app never wrote .ophis/workbench.json")
-
-
 def _kill(proc):
     """Leave nothing running and no pipe open, however the test got here."""
     if proc.poll() is None:
@@ -108,63 +88,86 @@ async def _tool(session, name, args=None):
     return json.loads(res.content[0].text)
 
 
-def test_a_client_completes_many_sequential_requests(tmp_path):
-    """The wedge regression: before the fix the SECOND request was never
-    answered, because parsing it raised inside h11 and parked the event loop."""
-    proc, info = _spawn(tmp_path, IDLE_APP)
+class CrossProcessTests(OphisTestCase):
+    def _spawn(self, source, timeout=30):
+        """Start the app in its own process with OPHIS_WORKBENCH=1 and return
+        (process, discovery info) once its server is reachable."""
+        tmp_path = self.tmp_path
+        (tmp_path / "app.py").write_text(source)
+        env = {**os.environ, "OPHIS_WORKBENCH": "1",
+               "OPHIS_WORKBENCH_TIMEOUT": "60"}
+        env.pop("OPHIS_WORKBENCH_WAIT", None)
+        proc = subprocess.Popen([sys.executable, "app.py"], cwd=tmp_path, env=env, text=True,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        discovery = tmp_path / ".ophis" / "workbench.json"
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                out, err = proc.communicate()
+                self.fail(f"app exited early ({proc.returncode})\nstdout:\n{out}\nstderr:\n{err}")
+            try:
+                return proc, json.loads(discovery.read_text())
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        proc.kill()
+        self.fail("the app never wrote .ophis/workbench.json")
 
-    async def go():
-        async with _client(info) as (r, w):
-            async with ClientSession(r, w) as s:
-                await s.initialize()
-                return [await _tool(s, "status") for _ in range(5)]
+    def test_a_client_completes_many_sequential_requests(self):
+        """The wedge regression: before the fix the SECOND request was never
+        answered, because parsing it raised inside h11 and parked the event loop."""
+        proc, info = self._spawn(IDLE_APP)
 
-    try:
-        results = asyncio.run(asyncio.wait_for(go(), 60))
-        assert len(results) == 5
-        assert all(out.get("parked") is False for out in results), results
-        proc.stdin.write("go\n")
-        proc.stdin.flush()
-        out, err = proc.communicate(timeout=30)
-    finally:
-        _kill(proc)
-    assert proc.returncode == 0, err
-    assert "DONE" in out
+        async def go():
+            async with _client(info) as (r, w):
+                async with ClientSession(r, w) as s:
+                    await s.initialize()
+                    return [await _tool(s, "status") for _ in range(5)]
 
+        try:
+            results = asyncio.run(asyncio.wait_for(go(), 60))
+            self.assertEqual(len(results), 5)
+            self.assertTrue(all(out.get("parked") is False for out in results), msg=results)
+            proc.stdin.write("go\n")
+            proc.stdin.flush()
+            out, err = proc.communicate(timeout=30)
+        finally:
+            _kill(proc)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("DONE", out)
 
-@needs_fork
-def test_an_uncaught_failure_parks_the_app_and_resolve_continues_it(tmp_path):
-    """End to end: the app's own uncaught KeyError parks its main thread, the
-    client inspects the live frame and resolves the failing operation, and the
-    app runs to completion with the supplied value."""
-    proc, info = _spawn(tmp_path, FAILING_APP)
+    @needs_fork
+    def test_an_uncaught_failure_parks_the_app_and_resolve_continues_it(self):
+        """End to end: the app's own uncaught KeyError parks its main thread, the
+        client inspects the live frame and resolves the failing operation, and the
+        app runs to completion with the supplied value."""
+        proc, info = self._spawn(FAILING_APP)
 
-    async def go():
-        async with _client(info) as (r, w):
-            async with ClientSession(r, w) as s:
-                await s.initialize()
-                first = await _tool(s, "status")          # marks the server connected
-                assert first.get("parked") is False, first
-                proc.stdin.write("go\n")                  # let the app run into the failure
-                proc.stdin.flush()
-                deadline = time.monotonic() + 30
-                status = first
-                while not status.get("parked") and time.monotonic() < deadline:
-                    await asyncio.sleep(0.05)
-                    status = await _tool(s, "status")
-                assert status.get("parked") is True, status
-                assert status["kind"] == "failure"
-                assert status["frame"]["qualname"] == "rate_for"
-                assert status["failure"]["exception"] == "KeyError: 'APAC'"
-                assert (await _tool(s, "locals", {"frame_index": 0}))["region"] == "'APAC'"
-                assert (await _tool(s, "evaluate", {"frame_index": 0, "expr": "region.lower()"}))["value"] == "'apac'"
-                return await _tool(s, "finish", {"action": "resolve", "value": "0.06"})
+        async def go():
+            async with _client(info) as (r, w):
+                async with ClientSession(r, w) as s:
+                    await s.initialize()
+                    first = await _tool(s, "status")          # marks the server connected
+                    self.assertIs(first.get("parked"), False, first)
+                    proc.stdin.write("go\n")                  # let the app run into the failure
+                    proc.stdin.flush()
+                    deadline = time.monotonic() + 30
+                    status = first
+                    while not status.get("parked") and time.monotonic() < deadline:
+                        await asyncio.sleep(0.05)
+                        status = await _tool(s, "status")
+                    self.assertIs(status.get("parked"), True, status)
+                    self.assertEqual(status["kind"], "failure")
+                    self.assertEqual(status["frame"]["qualname"], "rate_for")
+                    self.assertEqual(status["failure"]["exception"], "KeyError: 'APAC'")
+                    self.assertEqual((await _tool(s, "locals", {"frame_index": 0}))["region"], "'APAC'")
+                    self.assertEqual((await _tool(s, "evaluate", {"frame_index": 0, "expr": "region.lower()"}))["value"], "'apac'")
+                    return await _tool(s, "finish", {"action": "resolve", "value": "0.06"})
 
-    try:
-        assert asyncio.run(asyncio.wait_for(go(), 90))["ok"] is True
-        out, err = proc.communicate(timeout=30)
-    finally:
-        _kill(proc)
-    assert proc.returncode == 0, err
-    assert "charged APAC 53.0" in out
-    assert "TOTAL 181.0" in out
+        try:
+            self.assertIs(asyncio.run(asyncio.wait_for(go(), 90))["ok"], True)
+            out, err = proc.communicate(timeout=30)
+        finally:
+            _kill(proc)
+        self.assertEqual(proc.returncode, 0, err)
+        self.assertIn("charged APAC 53.0", out)
+        self.assertIn("TOTAL 181.0", out)

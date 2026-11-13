@@ -9,6 +9,8 @@ from ophis.harness.loop import run
 from ophis.harness.model import FinalAnswer, ScriptedModel, ToolCall
 from ophis.harness.tools import Tool, ToolRegistry
 
+from test.test_ophis.support import OphisTestCase
+
 
 class WindowedModel(ScriptedModel):
     context_window = 800   # tokens; ~4 chars per token in the loop's counter
@@ -36,21 +38,6 @@ def _tool_messages(messages):
     return [m for m in messages if m.get("role") == "tool"]
 
 
-def test_budget_follows_the_model_context_window():
-    # Four 1200-char tool results (~300 tokens each) cannot all fit in a budget
-    # derived from an 800-token window, so the final step sees fewer than four.
-    model = WindowedModel(_steps())
-    result = run("investigate", _reg(), model)
-    assert result.answer == "done"
-    assert len(_tool_messages(model.seen[-1])) < 4
-
-
-def test_explicit_budget_still_wins_over_the_window():
-    model = WindowedModel(_steps())
-    run("investigate", _reg(), model, budget_tokens=32000)
-    assert len(_tool_messages(model.seen[-1])) == 4
-
-
 class CountingModel(WindowedModel):
     """A model that counts its own tokens (as a real llama-cpp adapter does).
     Everything is one token here, so nothing can ever exceed the budget."""
@@ -59,20 +46,33 @@ class CountingModel(WindowedModel):
         return 1
 
 
-def test_a_model_with_its_own_counter_is_measured_by_it():
-    # Under the four-chars-per-token estimate these four results would be evicted
-    # (see the test above); measured by the model's counter they all fit.
-    model = CountingModel(_steps())
-    run("investigate", _reg(), model)
-    assert len(_tool_messages(model.seen[-1])) == 4
+class LoopBudgetTests(OphisTestCase):
+    def test_budget_follows_the_model_context_window(self):
+        # Four 1200-char tool results (~300 tokens each) cannot all fit in a budget
+        # derived from an 800-token window, so the final step sees fewer than four.
+        model = WindowedModel(_steps())
+        result = run("investigate", _reg(), model)
+        self.assertEqual(result.answer, "done")
+        self.assertLess(len(_tool_messages(model.seen[-1])), 4)
 
+    def test_explicit_budget_still_wins_over_the_window(self):
+        model = WindowedModel(_steps())
+        run("investigate", _reg(), model, budget_tokens=32000)
+        self.assertEqual(len(_tool_messages(model.seen[-1])), 4)
 
-def test_a_real_counter_earns_a_larger_budget_than_the_estimate():
-    from ophis.harness.loop import _budget_for
-    estimated = _budget_for(WindowedModel([]), None)
-    counted = _budget_for(CountingModel([]), None)
-    assert estimated == 800 * 5 // 8
-    assert counted == 800 // 2          # the floor: half the window, above the estimate
-    class Big(CountingModel):
-        context_window = 16384
-    assert _budget_for(Big([]), None) == 16384 - 1024
+    def test_a_model_with_its_own_counter_is_measured_by_it(self):
+        # Under the four-chars-per-token estimate these four results would be evicted
+        # (see the test above); measured by the model's counter they all fit.
+        model = CountingModel(_steps())
+        run("investigate", _reg(), model)
+        self.assertEqual(len(_tool_messages(model.seen[-1])), 4)
+
+    def test_a_real_counter_earns_a_larger_budget_than_the_estimate(self):
+        from ophis.harness.loop import _budget_for
+        estimated = _budget_for(WindowedModel([]), None)
+        counted = _budget_for(CountingModel([]), None)
+        self.assertEqual(estimated, 800 * 5 // 8)
+        self.assertEqual(counted, 800 // 2)          # the floor: half the window, above the estimate
+        class Big(CountingModel):
+            context_window = 16384
+        self.assertEqual(_budget_for(Big([]), None), 16384 - 1024)

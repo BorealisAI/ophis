@@ -31,18 +31,17 @@ import os
 import subprocess
 import sys
 import textwrap
+import unittest
 from pathlib import Path
 
-import pytest
+from test.test_ophis.support import OphisTestCase
 
 FORK_PY = Path(os.environ.get("OPHIS_FORK_PY", sys.executable))
 
-needs_fork = pytest.mark.skipif(
+needs_fork = unittest.skipIf(
     not FORK_PY.exists(),
-    reason=(
-        f"fork interpreter not built at {FORK_PY} -- run Tools/ophis/build.sh "
-        "(override the location with OPHIS_FORK_DIR or OPHIS_FORK_PY)"
-    ),
+    f"fork interpreter not built at {FORK_PY} -- run Tools/ophis/build.sh "
+    "(override the location with OPHIS_FORK_DIR or OPHIS_FORK_PY)",
 )
 
 
@@ -125,256 +124,251 @@ decoy_result = dispatch["go"]("a hidden decision nobody can enumerate statically
 '''
 
 
-@needs_fork
-def test_walker_finds_every_real_posit_site_and_ignores_the_decoy():
-    result = run_under_fork(f'''
-        import ast, json
-        from ophis.tools.posit_sites import find_posit_sites_in_source
+class PositSealedTests(OphisTestCase):
+    @needs_fork
+    def test_walker_finds_every_real_posit_site_and_ignores_the_decoy(self):
+        result = run_under_fork(f'''
+            import ast, json
+            from ophis.tools.posit_sites import find_posit_sites_in_source
 
-        source = {FIXTURE_MODULE!r}
-        sites = find_posit_sites_in_source(source)
+            source = {FIXTURE_MODULE!r}
+            sites = find_posit_sites_in_source(source)
 
-        # The RQ4 contrast, made concrete: a walker over the SAME parsed
-        # tree, but looking for what a library-based "ask" call would look
-        # like (a call to a known name, or a known attribute) -- this is
-        # what any static tool CAN do for a library API. It must miss the
-        # decoy, because the decoy is invoked as dispatch["go"](...), a
-        # Subscript call, not a Name/Attribute call to anything on the list.
-        tree = ast.parse(source)
-        naive_library_hits = [
-            n for n in ast.walk(tree)
-            if isinstance(n, ast.Call) and (
-                (isinstance(n.func, ast.Name) and n.func.id in ("_lib_ask", "ask"))
-                or (isinstance(n.func, ast.Attribute) and n.func.attr in ("given", "ask"))
-            )
-        ]
+            # The RQ4 contrast, made concrete: a walker over the SAME parsed
+            # tree, but looking for what a library-based "ask" call would look
+            # like (a call to a known name, or a known attribute) -- this is
+            # what any static tool CAN do for a library API. It must miss the
+            # decoy, because the decoy is invoked as dispatch["go"](...), a
+            # Subscript call, not a Name/Attribute call to anything on the list.
+            tree = ast.parse(source)
+            naive_library_hits = [
+                n for n in ast.walk(tree)
+                if isinstance(n, ast.Call) and (
+                    (isinstance(n.func, ast.Name) and n.func.id in ("_lib_ask", "ask"))
+                    or (isinstance(n.func, ast.Attribute) and n.func.attr in ("given", "ask"))
+                )
+            ]
 
-        print(json.dumps({{
-            "sites": [
-                {{
-                    "lineno": s.lineno,
-                    "intent": s.intent,
-                    "intent_is_literal": s.intent_is_literal,
-                    "has_given": s.has_given,
-                    "given_names": list(s.given_names),
-                    "has_contract": s.has_contract,
-                    "qualname": s.qualname,
-                }}
-                for s in sites
-            ],
-            "naive_library_hits": len(naive_library_hits),
-        }}))
-    ''')
-    data = payload(result)
-    sites = data["sites"]
+            print(json.dumps({{
+                "sites": [
+                    {{
+                        "lineno": s.lineno,
+                        "intent": s.intent,
+                        "intent_is_literal": s.intent_is_literal,
+                        "has_given": s.has_given,
+                        "given_names": list(s.given_names),
+                        "has_contract": s.has_contract,
+                        "qualname": s.qualname,
+                    }}
+                    for s in sites
+                ],
+                "naive_library_hits": len(naive_library_hits),
+            }}))
+        ''')
+        data = payload(result)
+        sites = data["sites"]
 
-    assert len(sites) == 3, f"expected exactly 3 real posit sites, got {sites!r}"
+        self.assertEqual(len(sites), 3, f"expected exactly 3 real posit sites, got {sites!r}")
 
-    bare, given_only, annotated = sites  # already sorted by (lineno, col_offset)
+        bare, given_only, annotated = sites  # already sorted by (lineno, col_offset)
 
-    assert bare["intent"] == "a fair margin"
-    assert bare["intent_is_literal"] is True
-    assert bare["has_given"] is True
-    assert bare["given_names"] == ["customer"]
-    assert bare["has_contract"] is False
-    assert bare["qualname"] == "price"
+        self.assertEqual(bare["intent"], "a fair margin")
+        self.assertIs(bare["intent_is_literal"], True)
+        self.assertIs(bare["has_given"], True)
+        self.assertEqual(bare["given_names"], ["customer"])
+        self.assertIs(bare["has_contract"], False)
+        self.assertEqual(bare["qualname"], "price")
 
-    assert given_only["intent"] == "a total adjustment"
-    assert given_only["has_given"] is False
-    assert given_only["given_names"] == []
-    assert given_only["qualname"] == "<module>"
+        self.assertEqual(given_only["intent"], "a total adjustment")
+        self.assertIs(given_only["has_given"], False)
+        self.assertEqual(given_only["given_names"], [])
+        self.assertEqual(given_only["qualname"], "<module>")
 
-    assert annotated["intent"] == "a discount rate"
-    assert annotated["has_given"] is True
-    assert annotated["given_names"] == ["customer", "total"]
-    assert annotated["has_contract"] is True  # the `rate: float` annotation
-    assert annotated["qualname"] == "<module>"
+        self.assertEqual(annotated["intent"], "a discount rate")
+        self.assertIs(annotated["has_given"], True)
+        self.assertEqual(annotated["given_names"], ["customer", "total"])
+        self.assertIs(annotated["has_contract"], True)  # the `rate: float` annotation
+        self.assertEqual(annotated["qualname"], "<module>")
 
-    # Locations are distinct and increase with source order.
-    linenos = [s["lineno"] for s in sites]
-    assert linenos == sorted(linenos)
-    assert len(set(linenos)) == 3
+        # Locations are distinct and increase with source order.
+        linenos = [s["lineno"] for s in sites]
+        self.assertEqual(linenos, sorted(linenos))
+        self.assertEqual(len(set(linenos)), 3)
 
-    # The decoy executes a functionally-equivalent "ask for a decision by
-    # intent string" -- but it is NOT statically enumerable the way posit
-    # is: a name/attribute-based static search (the best a library API
-    # affords) finds zero hits for it.
-    assert data["naive_library_hits"] == 0
+        # The decoy executes a functionally-equivalent "ask for a decision by
+        # intent string" -- but it is NOT statically enumerable the way posit
+        # is: a name/attribute-based static search (the best a library API
+        # affords) finds zero hits for it.
+        self.assertEqual(data["naive_library_hits"], 0)
 
-
-@needs_fork
-def test_walker_finds_nothing_in_a_posit_free_module():
-    result = run_under_fork('''
-        import json
-        from ophis.tools.posit_sites import find_posit_sites_in_source
-        sites = find_posit_sites_in_source("x = 1\\ny = x + 2\\n")
-        print(json.dumps({"count": len(sites)}))
-    ''')
-    assert payload(result)["count"] == 0
-
-
-# ===========================================================================
-# Part 2: sealed mode
-# ===========================================================================
-
-@needs_fork
-def test_unsealed_posit_resolves_normally():
-    """Baseline/contrast: with no seal engaged, a posit resolves through the
-    brain exactly as in tests/test_posit_keyword.py."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["0.15"])
-        volition.install(brain)  # sealed defaults to False (env unset)
-        rate = posit "a discount"
-        print(json.dumps({"rate": rate, "brain_calls": len(brain.points)}))
-        """,
-    )
-    data = payload(result)
-    assert data["rate"] == 0.15
-    assert data["brain_calls"] == 1
+    @needs_fork
+    def test_walker_finds_nothing_in_a_posit_free_module(self):
+        result = run_under_fork('''
+            import json
+            from ophis.tools.posit_sites import find_posit_sites_in_source
+            sites = find_posit_sites_in_source("x = 1\\ny = x + 2\\n")
+            print(json.dumps({"count": len(sites)}))
+        ''')
+        self.assertEqual(payload(result)["count"], 0)
 
 
-@needs_fork
-def test_sealed_engine_rejects_unresolved_posit_without_calling_brain():
-    """`install(..., sealed=True)`: a live posit raises SealedVolitionError
-    immediately -- the brain is never even attempted."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        from ophis.substrate.volition import SealedVolitionError
+    # ===========================================================================
+    # Part 2: sealed mode
+    # ===========================================================================
 
-        class ExplodingBrain:
-            name = "exploding"
-            def decide(self, point):
-                raise AssertionError("brain must not be called under seal")
-
-        volition.install(ExplodingBrain(), sealed=True)
-        try:
-            x = posit "anything at all"
-        except SealedVolitionError as e:
-            print(json.dumps({"type": type(e).__name__, "msg": str(e)}))
-        else:
-            print(json.dumps({"type": "no-error", "msg": ""}))
-        """,
-    )
-    data = payload(result)
-    assert data["type"] == "SealedVolitionError"
-    assert "sealed" in data["msg"].lower()
-    assert "anything at all" in data["msg"]
-
-
-@needs_fork
-def test_sealed_error_is_a_volition_error():
-    """SealedVolitionError is a VolitionError -- code that already catches
-    VolitionError around a posit keeps working under a seal."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        from ophis.substrate.volition import VolitionError
-
-        class ExplodingBrain:
-            name = "exploding"
-            def decide(self, point):
-                raise AssertionError("brain must not be called under seal")
-
-        volition.install(ExplodingBrain(), sealed=True)
-        try:
-            x = posit "anything at all"
-            caught = False
-        except VolitionError:
-            caught = True
-        print(json.dumps({"caught": caught}))
-        """,
-    )
-    assert payload(result)["caught"] is True
-
-
-@needs_fork
-def test_sealed_via_env_var_also_forbids_live_posit():
-    """The `-O`/`PYTHONOPTIMIZE` precedent: OPHIS_SEALED=1 in the
-    environment seals the engine at install() time with no code change."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        import os
-        os.environ["OPHIS_SEALED"] = "1"
-        from ophis.substrate.volition import SealedVolitionError
-
-        class ExplodingBrain:
-            name = "exploding"
-            def decide(self, point):
-                raise AssertionError("brain must not be called under seal")
-
-        volition.install(ExplodingBrain())  # sealed=None -> reads the env var
-        try:
-            x = posit "anything at all"
-            ok = False
-        except SealedVolitionError:
-            ok = True
-        print(json.dumps({"ok": ok}))
-        """,
-    )
-    assert payload(result)["ok"] is True
-
-
-@needs_fork
-def test_sealed_with_pinned_transcript_still_replays():
-    """Sealed + a replay ProvenanceLog with a matching record: the pinned
-    value comes back and the brain is never called -- "freezes to a pinned
-    transcript" rather than merely rejecting."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        from ophis.substrate.provenance import ProvenanceLog, ProvenanceRecord
-
-        class ExplodingBrain:
-            name = "exploding"
-            def decide(self, point):
-                raise AssertionError("brain must not be called under seal")
-
-        record = ProvenanceRecord(
-            intent="a pinned discount",
-            qualname="<module>",
-            context={},
-            code="0.33",
-            value=0.33,
-            model="scripted",
-            timestamp=0.0,
+    @needs_fork
+    def test_unsealed_posit_resolves_normally(self):
+        """Baseline/contrast: with no seal engaged, a posit resolves through the
+        brain exactly as in tests/test_posit_keyword.py."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["0.15"])
+            volition.install(brain)  # sealed defaults to False (env unset)
+            rate = posit "a discount"
+            print(json.dumps({"rate": rate, "brain_calls": len(brain.points)}))
+            """,
         )
-        log = ProvenanceLog(records=[record], replay=True)
-        volition.install(ExplodingBrain(), provenance=log, sealed=True)
+        data = payload(result)
+        self.assertEqual(data["rate"], 0.15)
+        self.assertEqual(data["brain_calls"], 1)
 
-        rate = posit "a pinned discount"
-        print(json.dumps({"rate": rate}))
-        """,
-    )
-    assert payload(result)["rate"] == 0.33
+    @needs_fork
+    def test_sealed_engine_rejects_unresolved_posit_without_calling_brain(self):
+        """`install(..., sealed=True)`: a live posit raises SealedVolitionError
+        immediately -- the brain is never even attempted."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            from ophis.substrate.volition import SealedVolitionError
 
+            class ExplodingBrain:
+                name = "exploding"
+                def decide(self, point):
+                    raise AssertionError("brain must not be called under seal")
 
-@needs_fork
-def test_sealed_replay_miss_still_raises_sealed_error():
-    """Sealed + replay mode but no matching pinned record: still rejected
-    (SealedVolitionError specifically, not a fall-through to the brain)."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        from ophis.substrate.provenance import ProvenanceLog
-        from ophis.substrate.volition import SealedVolitionError
+            volition.install(ExplodingBrain(), sealed=True)
+            try:
+                x = posit "anything at all"
+            except SealedVolitionError as e:
+                print(json.dumps({"type": type(e).__name__, "msg": str(e)}))
+            else:
+                print(json.dumps({"type": "no-error", "msg": ""}))
+            """,
+        )
+        data = payload(result)
+        self.assertEqual(data["type"], "SealedVolitionError")
+        self.assertIn("sealed", data["msg"].lower())
+        self.assertIn("anything at all", data["msg"])
 
-        class ExplodingBrain:
-            name = "exploding"
-            def decide(self, point):
-                raise AssertionError("brain must not be called under seal")
+    @needs_fork
+    def test_sealed_error_is_a_volition_error(self):
+        """SealedVolitionError is a VolitionError -- code that already catches
+        VolitionError around a posit keeps working under a seal."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            from ophis.substrate.volition import VolitionError
 
-        log = ProvenanceLog(records=[], replay=True)  # nothing pinned
-        volition.install(ExplodingBrain(), provenance=log, sealed=True)
-        try:
-            x = posit "nothing pinned for this"
-            ok = False
-        except SealedVolitionError:
-            ok = True
-        print(json.dumps({"ok": ok}))
-        """,
-    )
-    assert payload(result)["ok"] is True
+            class ExplodingBrain:
+                name = "exploding"
+                def decide(self, point):
+                    raise AssertionError("brain must not be called under seal")
+
+            volition.install(ExplodingBrain(), sealed=True)
+            try:
+                x = posit "anything at all"
+                caught = False
+            except VolitionError:
+                caught = True
+            print(json.dumps({"caught": caught}))
+            """,
+        )
+        self.assertIs(payload(result)["caught"], True)
+
+    @needs_fork
+    def test_sealed_via_env_var_also_forbids_live_posit(self):
+        """The `-O`/`PYTHONOPTIMIZE` precedent: OPHIS_SEALED=1 in the
+        environment seals the engine at install() time with no code change."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            import os
+            os.environ["OPHIS_SEALED"] = "1"
+            from ophis.substrate.volition import SealedVolitionError
+
+            class ExplodingBrain:
+                name = "exploding"
+                def decide(self, point):
+                    raise AssertionError("brain must not be called under seal")
+
+            volition.install(ExplodingBrain())  # sealed=None -> reads the env var
+            try:
+                x = posit "anything at all"
+                ok = False
+            except SealedVolitionError:
+                ok = True
+            print(json.dumps({"ok": ok}))
+            """,
+        )
+        self.assertIs(payload(result)["ok"], True)
+
+    @needs_fork
+    def test_sealed_with_pinned_transcript_still_replays(self):
+        """Sealed + a replay ProvenanceLog with a matching record: the pinned
+        value comes back and the brain is never called -- "freezes to a pinned
+        transcript" rather than merely rejecting."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            from ophis.substrate.provenance import ProvenanceLog, ProvenanceRecord
+
+            class ExplodingBrain:
+                name = "exploding"
+                def decide(self, point):
+                    raise AssertionError("brain must not be called under seal")
+
+            record = ProvenanceRecord(
+                intent="a pinned discount",
+                qualname="<module>",
+                context={},
+                code="0.33",
+                value=0.33,
+                model="scripted",
+                timestamp=0.0,
+            )
+            log = ProvenanceLog(records=[record], replay=True)
+            volition.install(ExplodingBrain(), provenance=log, sealed=True)
+
+            rate = posit "a pinned discount"
+            print(json.dumps({"rate": rate}))
+            """,
+        )
+        self.assertEqual(payload(result)["rate"], 0.33)
+
+    @needs_fork
+    def test_sealed_replay_miss_still_raises_sealed_error(self):
+        """Sealed + replay mode but no matching pinned record: still rejected
+        (SealedVolitionError specifically, not a fall-through to the brain)."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            from ophis.substrate.provenance import ProvenanceLog
+            from ophis.substrate.volition import SealedVolitionError
+
+            class ExplodingBrain:
+                name = "exploding"
+                def decide(self, point):
+                    raise AssertionError("brain must not be called under seal")
+
+            log = ProvenanceLog(records=[], replay=True)  # nothing pinned
+            volition.install(ExplodingBrain(), provenance=log, sealed=True)
+            try:
+                x = posit "nothing pinned for this"
+                ok = False
+            except SealedVolitionError:
+                ok = True
+            print(json.dumps({"ok": ok}))
+            """,
+        )
+        self.assertIs(payload(result)["ok"], True)

@@ -41,15 +41,16 @@ import os
 import subprocess
 import sys
 import textwrap
+import unittest
 from pathlib import Path
 
-import pytest
+from test.test_ophis.support import OphisTestCase
 
 FORK_PY = Path(os.environ.get("OPHIS_FORK_PY", sys.executable))
 
-needs_fork = pytest.mark.skipif(
+needs_fork = unittest.skipIf(
     not FORK_PY.exists(),
-    reason=(
+    (
         f"fork interpreter not built at {FORK_PY} -- run Tools/ophis/build.sh "
         "(override the location with OPHIS_FORK_DIR or OPHIS_FORK_PY)"
     ),
@@ -101,289 +102,281 @@ class ScriptedBrain:
 """
 
 
-@needs_fork
-def test_posit_with_given_resolves_through_engine():
-    """`rate = posit "..." given customer` returns the brain's decided value,
-    and the brain saw the intent plus the named premise."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["0.2"])
-        volition.install(brain)
+class PositKeywordTests(OphisTestCase):
+    @needs_fork
+    def test_posit_with_given_resolves_through_engine(self):
+        """`rate = posit "..." given customer` returns the brain's decided value,
+        and the brain saw the intent plus the named premise."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["0.2"])
+            volition.install(brain)
 
-        customer = {"tier": "gold", "years": 7}
-        rate = posit "a fair loyalty discount, in [0, 0.3]" given customer
+            customer = {"tier": "gold", "years": 7}
+            rate = posit "a fair loyalty discount, in [0, 0.3]" given customer
 
-        point = brain.points[0]
-        print(json.dumps({
-            "rate": rate,
-            "intent": point.intent,
-            "context_names": sorted(point.context),
-            "qualname": point.qualname,
-        }))
-        """
-    )
-    data = payload(result)
-    assert data["rate"] == 0.2
-    assert data["intent"] == "a fair loyalty discount, in [0, 0.3]"
-    assert data["context_names"] == ["customer"]
-    assert data["qualname"] == "<module>"
+            point = brain.points[0]
+            print(json.dumps({
+                "rate": rate,
+                "intent": point.intent,
+                "context_names": sorted(point.context),
+                "qualname": point.qualname,
+            }))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["rate"], 0.2)
+        self.assertEqual(data["intent"], "a fair loyalty discount, in [0, 0.3]")
+        self.assertEqual(data["context_names"], ["customer"])
+        self.assertEqual(data["qualname"], "<module>")
 
+    @needs_fork
+    def test_given_premises_are_named_in_the_eval_namespace(self):
+        """The synthesized code can compute FROM the given premises by name --
+        the premise rides into the eval namespace under its own identifier."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["round(base * (1 + margin), 2)"])
+            volition.install(brain)
 
-@needs_fork
-def test_given_premises_are_named_in_the_eval_namespace():
-    """The synthesized code can compute FROM the given premises by name --
-    the premise rides into the eval namespace under its own identifier."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["round(base * (1 + margin), 2)"])
-        volition.install(brain)
+            def price_it(base, margin):
+                return posit "a price with margin applied" given base, margin
 
-        def price_it(base, margin):
-            return posit "a price with margin applied" given base, margin
+            print(json.dumps({"price": price_it(10.0, 0.15)}))
+            """
+        )
+        self.assertEqual(payload(result)["price"], 11.5)
 
-        print(json.dumps({"price": price_it(10.0, 0.15)}))
-        """
-    )
-    assert payload(result)["price"] == 11.5
+    @needs_fork
+    def test_bare_posit_uses_ambient_frame(self):
+        """No `given` clause: the synthesized code still sees the site's locals,
+        because the engine builds its namespace from the captured frame."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["flavor.upper()"])
+            volition.install(brain)
 
+            def pick():
+                flavor = "vanilla"
+                return posit "the flavor, shouted"
 
-@needs_fork
-def test_bare_posit_uses_ambient_frame():
-    """No `given` clause: the synthesized code still sees the site's locals,
-    because the engine builds its namespace from the captured frame."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["flavor.upper()"])
-        volition.install(brain)
+            got = pick()
+            point = brain.points[0]
+            print(json.dumps({
+                "got": got,
+                "context_names": sorted(point.context),
+                "local_flavor": point.local_vars.get("flavor"),
+                "qualname": point.qualname,
+            }))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["got"], "VANILLA")
+        self.assertEqual(data["context_names"], [])  # no given clause -> empty context
+        self.assertEqual(data["local_flavor"], "'vanilla'")
+        self.assertEqual(data["qualname"], "pick")
 
-        def pick():
-            flavor = "vanilla"
-            return posit "the flavor, shouted"
+    @needs_fork
+    def test_posit_and_given_remain_ordinary_identifiers(self):
+        """The critical soft-keyword property: unrelated code that uses `posit`
+        and `given` as plain names still parses and runs exactly as on stock
+        CPython."""
+        result = run_under_fork(
+            """
+            import json
 
-        got = pick()
-        point = brain.points[0]
-        print(json.dumps({
-            "got": got,
-            "context_names": sorted(point.context),
-            "local_flavor": point.local_vars.get("flavor"),
-            "qualname": point.qualname,
-        }))
-        """
-    )
-    data = payload(result)
-    assert data["got"] == "VANILLA"
-    assert data["context_names"] == []  # no given clause -> empty context
-    assert data["local_flavor"] == "'vanilla'"
-    assert data["qualname"] == "pick"
+            posit = 6
+            given = 5
+            total = posit + given            # plain binary expression
+            given, posit = posit, given      # tuple assignment both ways
 
+            def f(given, posit=2):           # parameter names
+                return given * posit
 
-@needs_fork
-def test_posit_and_given_remain_ordinary_identifiers():
-    """The critical soft-keyword property: unrelated code that uses `posit`
-    and `given` as plain names still parses and runs exactly as on stock
-    CPython."""
-    result = run_under_fork(
-        """
-        import json
+            class C:
+                posit = "attr"               # class attribute
+            squares = [posit for posit in range(3)]   # comprehension target
+            kw = dict(given=1, posit=2)      # keyword-argument names
+            given = lambda posit: posit + 1  # lambda parameter
 
-        posit = 6
-        given = 5
-        total = posit + given            # plain binary expression
-        given, posit = posit, given      # tuple assignment both ways
+            print(json.dumps({
+                "total": total,
+                "f": f(3),
+                "attr": C.posit,
+                "squares": squares,
+                "kw": sorted(kw),
+                "lam": given(4),
+            }))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["total"], 11)
+        self.assertEqual(data["f"], 6)
+        self.assertEqual(data["attr"], "attr")
+        self.assertEqual(data["squares"], [0, 1, 2])
+        self.assertEqual(data["kw"], ["given", "posit"])
+        self.assertEqual(data["lam"], 5)
 
-        def f(given, posit=2):           # parameter names
-            return given * posit
+    @needs_fork
+    def test_unresolved_posit_fails_loud(self):
+        """With no brain (OPHIS_BRAIN=0) a posit fails loud -- the program asked for
+        a value it has no way to get. A bare posit otherwise self-bootstraps the
+        default brain (see tests/test_activation.py), so the loud failure now needs
+        an explicitly empty brain rather than an unregistered resolver."""
+        result = run_under_fork(
+            """
+            import os, json
+            os.environ["OPHIS_BRAIN"] = "0"
+            from ophis.substrate import volition
+            try:
+                x = posit "anything at all"
+            except volition.VolitionError as e:
+                print(json.dumps({"type": type(e).__name__, "msg": str(e)}))
+            else:
+                print(json.dumps({"type": "no-error", "msg": ""}))
+            """
+        )
+        data = payload(result)
+        self.assertIn("VolitionError", data["type"])
+        self.assertIn("anything at all", data["msg"])
 
-        class C:
-            posit = "attr"               # class attribute
-        squares = [posit for posit in range(3)]   # comprehension target
-        kw = dict(given=1, posit=2)      # keyword-argument names
-        given = lambda posit: posit + 1  # lambda parameter
+    @needs_fork
+    def test_uninstall_clears_the_resolver(self):
+        """volition.uninstall() deregisters the interpreter-level resolver, so a
+        later posit fails loud again rather than hitting a stale engine."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["1"])
+            volition.install(brain)
+            one = posit "the loneliest number"
+            volition.uninstall()
+            try:
+                two = posit "one more"
+            except RuntimeError as e:
+                print(json.dumps({"one": one, "after": type(e).__name__}))
+            else:
+                print(json.dumps({"one": one, "after": "no-error"}))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["one"], 1)
+        self.assertEqual(data["after"], "RuntimeError")
 
-        print(json.dumps({
-            "total": total,
-            "f": f(3),
-            "attr": C.posit,
-            "squares": squares,
-            "kw": sorted(kw),
-            "lam": given(4),
-        }))
-        """
-    )
-    data = payload(result)
-    assert data["total"] == 11
-    assert data["f"] == 6
-    assert data["attr"] == "attr"
-    assert data["squares"] == [0, 1, 2]
-    assert data["kw"] == ["given", "posit"]
-    assert data["lam"] == 5
+    @needs_fork
+    def test_annotation_supplies_contract(self):
+        """`rate: float = posit ...` hands the annotation to the engine as the
+        contract: a decided value of the wrong type is rejected and the brain is
+        re-asked (bounded retries), and the brain sees contract=float."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["'nope'", "0.25"])  # str fails float contract
+            volition.install(brain)
 
+            rate: float = posit "a fair discount rate"
 
-@needs_fork
-def test_unresolved_posit_fails_loud():
-    """With no brain (OPHIS_BRAIN=0) a posit fails loud -- the program asked for
-    a value it has no way to get. A bare posit otherwise self-bootstraps the
-    default brain (see tests/test_activation.py), so the loud failure now needs
-    an explicitly empty brain rather than an unregistered resolver."""
-    result = run_under_fork(
-        """
-        import os, json
-        os.environ["OPHIS_BRAIN"] = "0"
-        from ophis.substrate import volition
-        try:
-            x = posit "anything at all"
-        except volition.VolitionError as e:
-            print(json.dumps({"type": type(e).__name__, "msg": str(e)}))
-        else:
-            print(json.dumps({"type": "no-error", "msg": ""}))
-        """
-    )
-    data = payload(result)
-    assert "VolitionError" in data["type"]
-    assert "anything at all" in data["msg"]
+            print(json.dumps({
+                "rate": rate,
+                "attempts": len(brain.points),
+                "contract": getattr(brain.points[0].contract, "__name__", None),
+            }))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["contract"], "float")
+        self.assertEqual(data["attempts"], 2)  # first value flunked the contract
+        self.assertEqual(data["rate"], 0.25)
 
+    @needs_fork
+    def test_callable_annotation_contract_accepts_correctly_shaped_value(self):
+        """`spring: Callable[[Hero], Hero] = posit ...` -- the motivating shape
+        for typed-signature contracts: the annotation is a subscripted
+        `typing.Callable`, not a plain type, and the engine must both accept a
+        correctly-shaped callable AND actually be able to call it afterward."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            from dataclasses import dataclass
+            from typing import Callable
 
-@needs_fork
-def test_uninstall_clears_the_resolver():
-    """volition.uninstall() deregisters the interpreter-level resolver, so a
-    later posit fails loud again rather than hitting a stale engine."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["1"])
-        volition.install(brain)
-        one = posit "the loneliest number"
-        volition.uninstall()
-        try:
-            two = posit "one more"
-        except RuntimeError as e:
-            print(json.dumps({"one": one, "after": type(e).__name__}))
-        else:
-            print(json.dumps({"one": one, "after": "no-error"}))
-        """
-    )
-    data = payload(result)
-    assert data["one"] == 1
-    assert data["after"] == "RuntimeError"
+            @dataclass
+            class Hero:
+                name: str
+                hp: int
 
+            brain = ScriptedBrain(["lambda h: Hero(h.name, h.hp - 3)"])
+            volition.install(brain)
 
-@needs_fork
-def test_annotation_supplies_contract():
-    """`rate: float = posit ...` hands the annotation to the engine as the
-    contract: a decided value of the wrong type is rejected and the brain is
-    re-asked (bounded retries), and the brain sees contract=float."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["'nope'", "0.25"])  # str fails float contract
-        volition.install(brain)
+            spring: Callable[[Hero], Hero] = posit "a hazard effect"
+            healed = spring(Hero("Rin", 10))
 
-        rate: float = posit "a fair discount rate"
+            print(json.dumps({
+                "attempts": len(brain.points),
+                "name": healed.name,
+                "hp": healed.hp,
+            }))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["attempts"], 1)
+        self.assertEqual(data["name"], "Rin")
+        self.assertEqual(data["hp"], 7)
 
-        print(json.dumps({
-            "rate": rate,
-            "attempts": len(brain.points),
-            "contract": getattr(brain.points[0].contract, "__name__", None),
-        }))
-        """
-    )
-    data = payload(result)
-    assert data["contract"] == "float"
-    assert data["attempts"] == 2  # first value flunked the contract
-    assert data["rate"] == 0.25
+    @needs_fork
+    def test_callable_annotation_contract_rejects_wrong_arity_and_reasks(self):
+        """A `Callable[[Hero], Hero]` contract must reject a wrong-arity
+        callable -- here a zero-arg lambda -- and re-ask, not silently accept
+        the wrong shape."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            from dataclasses import dataclass
+            from typing import Callable
 
+            @dataclass
+            class Hero:
+                name: str
+                hp: int
 
-@needs_fork
-def test_callable_annotation_contract_accepts_correctly_shaped_value():
-    """`spring: Callable[[Hero], Hero] = posit ...` -- the motivating shape
-    for typed-signature contracts: the annotation is a subscripted
-    `typing.Callable`, not a plain type, and the engine must both accept a
-    correctly-shaped callable AND actually be able to call it afterward."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        from dataclasses import dataclass
-        from typing import Callable
+            brain = ScriptedBrain(["lambda: Hero('x', 1)", "lambda h: Hero(h.name, h.hp - 1)"])
+            volition.install(brain)
 
-        @dataclass
-        class Hero:
-            name: str
-            hp: int
+            spring: Callable[[Hero], Hero] = posit "a hazard effect"
+            healed = spring(Hero("Rin", 10))
 
-        brain = ScriptedBrain(["lambda h: Hero(h.name, h.hp - 3)"])
-        volition.install(brain)
+            print(json.dumps({"attempts": len(brain.points), "hp": healed.hp}))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["attempts"], 2)  # first (0-arg) attempt flunked the arity gate
+        self.assertEqual(data["hp"], 9)
 
-        spring: Callable[[Hero], Hero] = posit "a hazard effect"
-        healed = spring(Hero("Rin", 10))
-
-        print(json.dumps({
-            "attempts": len(brain.points),
-            "name": healed.name,
-            "hp": healed.hp,
-        }))
-        """
-    )
-    data = payload(result)
-    assert data["attempts"] == 1
-    assert data["name"] == "Rin"
-    assert data["hp"] == 7
-
-
-@needs_fork
-def test_callable_annotation_contract_rejects_wrong_arity_and_reasks():
-    """A `Callable[[Hero], Hero]` contract must reject a wrong-arity
-    callable -- here a zero-arg lambda -- and re-ask, not silently accept
-    the wrong shape."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        from dataclasses import dataclass
-        from typing import Callable
-
-        @dataclass
-        class Hero:
-            name: str
-            hp: int
-
-        brain = ScriptedBrain(["lambda: Hero('x', 1)", "lambda h: Hero(h.name, h.hp - 1)"])
-        volition.install(brain)
-
-        spring: Callable[[Hero], Hero] = posit "a hazard effect"
-        healed = spring(Hero("Rin", 10))
-
-        print(json.dumps({"attempts": len(brain.points), "hp": healed.hp}))
-        """
-    )
-    data = payload(result)
-    assert data["attempts"] == 2  # first (0-arg) attempt flunked the arity gate
-    assert data["hp"] == 9
-
-
-@needs_fork
-def test_posit_provenance_records_the_code():
-    """The end-to-end pipeline is the V1 engine, provenance included: the
-    keyword path appends the same {intent, code, value} record a direct
-    _resolve_volition call would."""
-    result = run_under_fork(
-        prelude=BRAIN_PRELUDE,
-        script="""
-        brain = ScriptedBrain(["2 + 2"])
-        engine = volition.install(brain)
-        four = posit "a small even number"
-        rec = engine.provenance.records[0]
-        print(json.dumps({
-            "four": four,
-            "code": rec.code,
-            "value": rec.value,
-            "intent": rec.intent,
-        }))
-        """
-    )
-    data = payload(result)
-    assert data["four"] == 4
-    assert data["code"] == "2 + 2"
-    assert data["value"] == 4
-    assert data["intent"] == "a small even number"
+    @needs_fork
+    def test_posit_provenance_records_the_code(self):
+        """The end-to-end pipeline is the V1 engine, provenance included: the
+        keyword path appends the same {intent, code, value} record a direct
+        _resolve_volition call would."""
+        result = run_under_fork(
+            prelude=BRAIN_PRELUDE,
+            script="""
+            brain = ScriptedBrain(["2 + 2"])
+            engine = volition.install(brain)
+            four = posit "a small even number"
+            rec = engine.provenance.records[0]
+            print(json.dumps({
+                "four": four,
+                "code": rec.code,
+                "value": rec.value,
+                "intent": rec.intent,
+            }))
+            """
+        )
+        data = payload(result)
+        self.assertEqual(data["four"], 4)
+        self.assertEqual(data["code"], "2 + 2")
+        self.assertEqual(data["value"], 4)
+        self.assertEqual(data["intent"], "a small even number")

@@ -1,11 +1,12 @@
 import os
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 
-import pytest
-
 from ophis.brains.model import LocalModel, default_model_path
+
+from test.test_ophis.support import OphisTestCase, requires_models
 
 
 def _models_dir_in_subprocess(cwd, **env_vars):
@@ -18,39 +19,36 @@ def _models_dir_in_subprocess(cwd, **env_vars):
     )
     return result.stdout.strip()
 
-needs_model = pytest.mark.skipif(
-    not default_model_path().exists(), reason="no model downloaded"
+needs_model = unittest.skipIf(
+    not default_model_path().exists(), "no model downloaded"
 )
 
 
-@pytest.mark.model
-@needs_model
-def test_local_model_chats():
-    model = LocalModel(default_model_path())
-    reply = model.chat(
-        [{"role": "user", "content": "Reply with exactly one word: pong"}],
-        max_tokens=10,
-    )
-    assert "pong" in reply.lower()
+class ModelTests(OphisTestCase):
+    @requires_models
+    @needs_model
+    def test_local_model_chats(self):
+        model = LocalModel(default_model_path())
+        reply = model.chat(
+            [{"role": "user", "content": "Reply with exactly one word: pong"}],
+            max_tokens=10,
+        )
+        self.assertIn("pong", reply.lower())
 
+    def test_default_model_path_env_override(self):
+        self.setenv("OPHIS_MODEL", "/tmp/x.gguf")
+        self.assertEqual(default_model_path(), Path("/tmp/x.gguf"))
 
-def test_default_model_path_env_override(monkeypatch):
-    monkeypatch.setenv("OPHIS_MODEL", "/tmp/x.gguf")
-    assert default_model_path() == Path("/tmp/x.gguf")
+    def test_models_dir_comes_from_the_environment(self):
+        out = _models_dir_in_subprocess(self.tmp_path, OPHIS_MODELS_DIR=str(self.tmp_path / "weights"))
+        self.assertEqual(out, str((self.tmp_path / "weights").resolve()))
 
+    def test_models_dir_empty_env_means_cwd_models(self):
+        out = _models_dir_in_subprocess(self.tmp_path, OPHIS_MODELS_DIR="")
+        self.assertEqual(out, str((self.tmp_path / "models").resolve()))
 
-def test_models_dir_comes_from_the_environment(tmp_path):
-    out = _models_dir_in_subprocess(tmp_path, OPHIS_MODELS_DIR=str(tmp_path / "weights"))
-    assert out == str((tmp_path / "weights").resolve())
-
-
-def test_models_dir_empty_env_means_cwd_models(tmp_path):
-    out = _models_dir_in_subprocess(tmp_path, OPHIS_MODELS_DIR="")
-    assert out == str((tmp_path / "models").resolve())
-
-
-def test_models_dir_expands_the_home_directory(tmp_path):
-    out = _models_dir_in_subprocess(
-        tmp_path, OPHIS_MODELS_DIR="~/w", HOME=str(tmp_path)
-    )
-    assert out == str((tmp_path / "w").resolve())
+    def test_models_dir_expands_the_home_directory(self):
+        out = _models_dir_in_subprocess(
+            self.tmp_path, OPHIS_MODELS_DIR="~/w", HOME=str(self.tmp_path)
+        )
+        self.assertEqual(out, str((self.tmp_path / "w").resolve()))
