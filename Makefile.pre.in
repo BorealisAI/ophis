@@ -2571,6 +2571,8 @@ LIBSUBDIRS=	asyncio \
 		json \
 		logging \
 		multiprocessing multiprocessing/dummy \
+		ophis ophis/brains ophis/harness ophis/harness/apps ophis/heal \
+		ophis/substrate ophis/tools ophis/workbench \
 		pathlib \
 		pydoc_data \
 		re \
