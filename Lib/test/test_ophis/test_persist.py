@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 from ophis.heal.persist import persist_heals, persist_source_fix, persisting
 
+from test.test_ophis.support import OphisTestCase
+
 _ORIGINAL_FN = "def price(x):\n    return x * rate\n"
 _FIX = "def price(x):\n    rate = 0.1\n    return x * rate\n"
 
@@ -54,99 +56,102 @@ def _report(filename, new_source=_FIX, healed=True):
                    store=_Store([_Record("buggy", "price", new_source)]))
 
 
-def test_off_by_default_is_ephemeral(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    result = persist_heals(_report(f), root=tmp_path, enabled=False)
-    assert f.read_text() == _ORIGINAL_FN  # source untouched
-    assert result.persisted == []
+class PersistTests(OphisTestCase):
+    def test_off_by_default_is_ephemeral(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        result = persist_heals(_report(f), root=self.tmp_path, enabled=False)
+        self.assertEqual(f.read_text(), _ORIGINAL_FN)  # source untouched
+        self.assertEqual(result.persisted, [])
 
+    def test_full_healing_writes_fix_backup_and_log(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        result = persist_heals(_report(f), root=self.tmp_path, enabled=True)
+        self.assertEqual(result.persisted, ["price"])
+        text = f.read_text()
+        self.assertIn("rate = 0.1", text)
+        self.assertIn("ophis-heal", text)
+        self.assertEqual((self.tmp_path / "buggy.py.brk").read_text(), _ORIGINAL_FN)
+        log = (self.tmp_path / ".ophis" / "heals.jsonl").read_text()
+        self.assertIn('"status": "applied"', log)
+        self.assertIn("price", log)
 
-def test_full_healing_writes_fix_backup_and_log(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    result = persist_heals(_report(f), root=tmp_path, enabled=True)
-    assert result.persisted == ["price"]
-    text = f.read_text()
-    assert "rate = 0.1" in text and "ophis-heal" in text
-    assert (tmp_path / "buggy.py.brk").read_text() == _ORIGINAL_FN
-    log = (tmp_path / ".ophis" / "heals.jsonl").read_text()
-    assert '"status": "applied"' in log and "price" in log
+    def test_persisting_context_manager_enables_full_healing(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        # no enabled= argument, so it reads the flag; the context manager turns it on
+        with persisting():
+            result = persist_heals(_report(f), root=self.tmp_path)
+        self.assertEqual(result.persisted, ["price"])
+        self.assertIn("rate = 0.1", f.read_text())
 
+    def test_not_healed_persists_nothing(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        result = persist_heals(_report(f, healed=False), root=self.tmp_path, enabled=True)
+        self.assertEqual(f.read_text(), _ORIGINAL_FN)
+        self.assertEqual(result.persisted, [])
 
-def test_persisting_context_manager_enables_full_healing(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    # no enabled= argument, so it reads the flag; the context manager turns it on
-    with persisting():
-        result = persist_heals(_report(f), root=tmp_path)
-    assert result.persisted == ["price"]
-    assert "rate = 0.1" in f.read_text()
+    def test_file_outside_root_is_skipped(self):
+        root = self.tmp_path / "app"
+        root.mkdir()
+        f = self.tmp_path / "buggy.py"  # outside root/app
+        f.write_text(_ORIGINAL_FN)
+        result = persist_heals(_report(f), root=root, enabled=True)
+        self.assertEqual(result.skipped, ["price"])
+        self.assertEqual(f.read_text(), _ORIGINAL_FN)
 
+    def test_large_rewrite_is_held_not_written(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        big_fix = "def price(x):\n" + "".join(f"    a{i} = {i}\n" for i in range(60)) + "    return x\n"
+        result = persist_heals(_report(f, new_source=big_fix), root=self.tmp_path, enabled=True, max_diff_lines=40)
+        self.assertEqual(result.held, ["price"])
+        self.assertEqual(f.read_text(), _ORIGINAL_FN)  # held, not written
 
-def test_not_healed_persists_nothing(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    result = persist_heals(_report(f, healed=False), root=tmp_path, enabled=True)
-    assert f.read_text() == _ORIGINAL_FN and result.persisted == []
+    def test_persist_source_fix_writes_backup_and_log(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        fix = "def price(x):\n    rate = 0.1\n    return x * rate\n"
+        status = persist_source_fix(str(f), "price", fix, orig_source=_ORIGINAL_FN,
+                                    root=self.tmp_path, enabled=True)
+        self.assertEqual(status, "applied")
+        text = f.read_text()
+        self.assertIn("rate = 0.1", text)
+        self.assertIn("ophis-heal", text)
+        self.assertEqual((self.tmp_path / "buggy.py.brk").read_text(), _ORIGINAL_FN)
+        self.assertIn('"status": "applied"', (self.tmp_path / ".ophis" / "heals.jsonl").read_text())
 
+    def test_persist_source_fix_off_by_default(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        self.assertEqual(
+            persist_source_fix(str(f), "price", "def price(x):\n    return 1\n",
+                               orig_source=_ORIGINAL_FN, root=self.tmp_path, enabled=False),
+            "off",
+        )
+        self.assertEqual(f.read_text(), _ORIGINAL_FN)
 
-def test_file_outside_root_is_skipped(tmp_path):
-    root = tmp_path / "app"
-    root.mkdir()
-    f = tmp_path / "buggy.py"  # outside root/app
-    f.write_text(_ORIGINAL_FN)
-    result = persist_heals(_report(f), root=root, enabled=True)
-    assert result.skipped == ["price"]
-    assert f.read_text() == _ORIGINAL_FN
+    def test_persist_source_fix_holds_large_rewrite(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        big = "def price(x):\n" + "".join(f"    a{i} = {i}\n" for i in range(60)) + "    return x\n"
+        self.assertEqual(
+            persist_source_fix(str(f), "price", big, orig_source=_ORIGINAL_FN,
+                               root=self.tmp_path, enabled=True, max_diff_lines=40),
+            "held",
+        )
+        self.assertEqual(f.read_text(), _ORIGINAL_FN)
 
-
-def test_large_rewrite_is_held_not_written(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    big_fix = "def price(x):\n" + "".join(f"    a{i} = {i}\n" for i in range(60)) + "    return x\n"
-    result = persist_heals(_report(f, new_source=big_fix), root=tmp_path, enabled=True, max_diff_lines=40)
-    assert result.held == ["price"]
-    assert f.read_text() == _ORIGINAL_FN  # held, not written
-
-
-def test_persist_source_fix_writes_backup_and_log(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    fix = "def price(x):\n    rate = 0.1\n    return x * rate\n"
-    status = persist_source_fix(str(f), "price", fix, orig_source=_ORIGINAL_FN,
-                                root=tmp_path, enabled=True)
-    assert status == "applied"
-    text = f.read_text()
-    assert "rate = 0.1" in text and "ophis-heal" in text
-    assert (tmp_path / "buggy.py.brk").read_text() == _ORIGINAL_FN
-    assert '"status": "applied"' in (tmp_path / ".ophis" / "heals.jsonl").read_text()
-
-
-def test_persist_source_fix_off_by_default(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    assert persist_source_fix(str(f), "price", "def price(x):\n    return 1\n",
-                              orig_source=_ORIGINAL_FN, root=tmp_path, enabled=False) == "off"
-    assert f.read_text() == _ORIGINAL_FN
-
-
-def test_persist_source_fix_holds_large_rewrite(tmp_path):
-    f = tmp_path / "buggy.py"
-    f.write_text(_ORIGINAL_FN)
-    big = "def price(x):\n" + "".join(f"    a{i} = {i}\n" for i in range(60)) + "    return x\n"
-    assert persist_source_fix(str(f), "price", big, orig_source=_ORIGINAL_FN,
-                              root=tmp_path, enabled=True, max_diff_lines=40) == "held"
-    assert f.read_text() == _ORIGINAL_FN
-
-
-def test_persist_source_fix_propose_logs_a_diff_and_leaves_the_file_alone(tmp_path):
-    src = tmp_path / "m.py"
-    src.write_text("def f(x):\n    return x\n")
-    status = persist_source_fix(src, "f", "def f(x):\n    return x + 1\n", orig_source=src.read_text(),
-                                root=tmp_path, enabled=True, mode="propose")
-    assert status == "proposed"
-    assert src.read_text() == "def f(x):\n    return x\n"
-    assert not (tmp_path / "m.py.brk").exists()
-    entry = json.loads((tmp_path / ".ophis" / "heals.jsonl").read_text().splitlines()[-1])
-    assert entry["status"] == "proposed" and "+    return x + 1" in entry["diff"]
+    def test_persist_source_fix_propose_logs_a_diff_and_leaves_the_file_alone(self):
+        src = self.tmp_path / "m.py"
+        src.write_text("def f(x):\n    return x\n")
+        status = persist_source_fix(src, "f", "def f(x):\n    return x + 1\n", orig_source=src.read_text(),
+                                    root=self.tmp_path, enabled=True, mode="propose")
+        self.assertEqual(status, "proposed")
+        self.assertEqual(src.read_text(), "def f(x):\n    return x\n")
+        self.assertFalse((self.tmp_path / "m.py.brk").exists())
+        entry = json.loads((self.tmp_path / ".ophis" / "heals.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(entry["status"], "proposed")
+        self.assertIn("+    return x + 1", entry["diff"])
