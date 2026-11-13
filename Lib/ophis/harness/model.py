@@ -338,7 +338,7 @@ class ClaudeModel:
             try:
                 import anthropic
             except ImportError as e:
-                raise RuntimeError("ClaudeModel needs the `anthropic` package: uv sync --extra claude") from e
+                raise RuntimeError("ClaudeModel needs the `anthropic` package: pip install anthropic (see Tools/ophis/requirements.txt)") from e
             client = anthropic.Anthropic()
         self._client = client
 
