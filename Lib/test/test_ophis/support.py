@@ -1,0 +1,151 @@
+"""Shared base class and helpers for the Ophis tests.
+
+`OphisTestCase` replaces the pytest scaffolding the suite used to rely on
+(the autouse volition reset from conftest.py, `tmp_path`, `monkeypatch`,
+and `@pytest.mark.model`).
+"""
+import importlib
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import unittest
+
+from test.support import os_helper
+
+from ophis.substrate import volition
+
+
+_MISSING = object()
+
+MODELS_ENV = "OPHIS_TEST_MODELS"
+
+
+def requires_models(test):
+    """Skip unless OPHIS_TEST_MODELS=1 (these tests need downloaded model
+    weights, found through OPHIS_MODELS_DIR)."""
+    return unittest.skipUnless(
+        os.environ.get(MODELS_ENV) == "1",
+        f"needs downloaded models: set {MODELS_ENV}=1 and OPHIS_MODELS_DIR",
+    )(test)
+
+
+def _resolve_target(target):
+    """Turn "pkg.mod.Class.attr" into (object, "attr"), like monkeypatch."""
+    path, _, name = target.rpartition(".")
+    if not path:
+        raise TypeError(f"must be a dotted path, got {target!r}")
+    parts = path.split(".")
+    obj = importlib.import_module(parts[0])
+    for i, part in enumerate(parts[1:], 1):
+        try:
+            obj = getattr(obj, part)
+        except AttributeError:
+            obj = importlib.import_module(".".join(parts[: i + 1]))
+    return obj, name
+
+
+class OphisTestCase(unittest.TestCase):
+    def setUp(self):
+        # The volition engine keeps module-level state (the installed engine
+        # and, under the fork, a resolver registered through
+        # sys._ophis_set_volition_resolver) that outlives a test. Reset it
+        # before and after every test so isolation does not depend on file
+        # order or on which tests were selected.
+        super().setUp()
+        volition.uninstall()
+        self.addCleanup(volition.uninstall)
+
+    # -- temporary directory (pytest's tmp_path) ---------------------------
+
+    @property
+    def tmp_path(self):
+        path = self.__dict__.get("_tmp_path")
+        if path is None:
+            path = pathlib.Path(tempfile.mkdtemp(prefix="test_ophis_")).resolve()
+            self.addCleanup(shutil.rmtree, path, ignore_errors=True)
+            self._tmp_path = path
+        return path
+
+    # -- monkeypatch replacements -----------------------------------------
+
+    def setattr(self, target, name=_MISSING, value=_MISSING, *, raising=True):
+        """setattr(obj, "name", value) or setattr("pkg.mod.attr", value)."""
+        if value is _MISSING:
+            if name is _MISSING:
+                raise TypeError("setattr needs a value")
+            target, name, value = (*_resolve_target(target), name)
+        old = getattr(target, name, _MISSING)
+        if old is _MISSING and raising:
+            raise AttributeError(f"{target!r} has no attribute {name!r}")
+        self._restore_attr_later(target, name, old)
+        setattr(target, name, value)
+
+    def delattr(self, target, name, *, raising=True):
+        old = getattr(target, name, _MISSING)
+        if old is _MISSING:
+            if raising:
+                raise AttributeError(f"{target!r} has no attribute {name!r}")
+            return
+        self._restore_attr_later(target, name, old)
+        delattr(target, name)
+
+    def _restore_attr_later(self, target, name, old):
+        def restore():
+            if old is _MISSING:
+                if hasattr(target, name):
+                    delattr(target, name)
+            else:
+                setattr(target, name, old)
+        self.addCleanup(restore)
+
+    def setitem(self, mapping, key, value):
+        old = mapping.get(key, _MISSING)
+        self._restore_item_later(mapping, key, old)
+        mapping[key] = value
+
+    def delitem(self, mapping, key, *, raising=True):
+        if key not in mapping:
+            if raising:
+                raise KeyError(key)
+            return
+        self._restore_item_later(mapping, key, mapping[key])
+        del mapping[key]
+
+    def _restore_item_later(self, mapping, key, old):
+        def restore():
+            if old is _MISSING:
+                mapping.pop(key, None)
+            else:
+                mapping[key] = old
+        self.addCleanup(restore)
+
+    def _env(self):
+        env = self.__dict__.get("_env_guard")
+        if env is None:
+            env = self.enterContext(os_helper.EnvironmentVarGuard())
+            self._env_guard = env
+        return env
+
+    def setenv(self, name, value):
+        self._env().set(name, str(value))
+
+    def delenv(self, name, *, raising=True):
+        if name not in os.environ:
+            if raising:
+                raise KeyError(name)
+            return
+        self._env().unset(name)
+
+    def chdir(self, path):
+        self.enterContext(os_helper.change_cwd(os.fspath(path)))
+
+    def syspath_prepend(self, path):
+        saved = sys.path[:]
+        def restore():
+            sys.path[:] = saved
+            importlib.invalidate_caches()
+        self.addCleanup(restore)
+        sys.path.insert(0, os.fspath(path))
+        importlib.invalidate_caches()
