@@ -2,6 +2,5 @@
 llama-cpp-python>=0.3
 huggingface-hub>=0.24
 mcp>=2
-anthropic>=1
 # needed only for the lab tests in the examples repository, not for test_ophis
 pytest>=8

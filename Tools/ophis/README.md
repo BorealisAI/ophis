@@ -14,7 +14,7 @@ list and opcode tables, and builds again. Set `OPHIS_FORK_DEBUG=1` for a
 
 ## Optional packages
 
-The model backends and the MCP and Anthropic clients are imported lazily, so
+The model backends and the MCP client are imported lazily, so
 `import ophis` works without them. To install them, run this after `make install` (which runs `ensurepip`, so
 `pip` is available):
 
@@ -24,8 +24,8 @@ The model backends and the MCP and Anthropic clients are imported lazily, so
 
     ./python.exe -m test test_ophis
 
-Four tests are skipped by default: three need downloaded model weights and one
-needs an `ANTHROPIC_API_KEY`. To run them, set `OPHIS_TEST_MODELS=1` and `OPHIS_MODELS_DIR`:
+Five tests are skipped by default: three need downloaded model weights, and two
+are always skipped. To run the three, set `OPHIS_TEST_MODELS=1` and `OPHIS_MODELS_DIR`:
 
     OPHIS_TEST_MODELS=1 OPHIS_MODELS_DIR=/path/to/models ./python.exe -m test test_ophis
 
