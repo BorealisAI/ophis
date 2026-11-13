@@ -1,0 +1,144 @@
+import sys
+import types
+
+from ophis.brains.base import NoAction, ProposePatch
+from ophis.supervisor import supervise
+
+GOOD_PATCH = "def flaky():\n    return 42\n"
+
+
+def _make_app(name: str) -> types.ModuleType:
+    mod = types.ModuleType(name)
+    exec(
+        compile(
+            "def flaky():\n    return 1 + None\n\ndef run():\n    return flaky()\n",
+            f"<{name}>",
+            "exec",
+        ),
+        mod.__dict__,
+    )
+    sys.modules[name] = mod
+    return mod
+
+
+class ScriptedBrain:
+    """Returns canned actions; records what it saw."""
+
+    name = "scripted"
+
+    def __init__(self, actions):
+        self.actions = list(actions)
+        self.seen = []
+
+    def observe(self, event):
+        self.seen.append(event)
+        return self.actions.pop(0)
+
+    def narrate(self, context):
+        return context
+
+
+def test_supervisor_heals_with_good_patch():
+    mod = _make_app("sup_app1")
+    brain = ScriptedBrain([ProposePatch("sup_app1", "flaky", GOOD_PATCH, "scripted")])
+    report = supervise(mod.run, brain, app_root="sup_app1")
+    assert report.healed and report.result == 42 and report.attempts == 1
+    assert report.error is None and len(report.patch_ids) == 1
+    assert brain.seen[0].exc_type == "TypeError"
+
+
+def test_supervisor_rolls_back_after_exhausted_attempts():
+    mod = _make_app("sup_app2")
+    bad = ProposePatch("sup_app2", "flaky", "def flaky():\n    return 1 + None\n", "still broken")
+    brain = ScriptedBrain([bad, bad])
+    report = supervise(mod.run, brain, app_root="sup_app2", max_attempts=2)
+    assert not report.healed and report.error is not None
+    # watch gate: failed patches were rolled back
+    assert all(not r.applied for r in report.store.history())
+
+
+def test_supervisor_respects_brain_decline():
+    mod = _make_app("sup_app3")
+    brain = ScriptedBrain([NoAction("out of my depth")])
+    report = supervise(mod.run, brain, app_root="sup_app3")
+    assert not report.healed and "declined" in report.error
+
+
+def test_supervisor_respects_confirm_veto():
+    mod = _make_app("sup_app4")
+    brain = ScriptedBrain([ProposePatch("sup_app4", "flaky", GOOD_PATCH, "scripted")])
+    report = supervise(mod.run, brain, app_root="sup_app4", confirm=lambda a: False)
+    assert not report.healed and "vetoed" in report.error
+
+
+def test_gate_failure_burns_attempt_then_heals():
+    mod = _make_app("sup_app5")
+    # First ProposePatch has syntactically invalid new_source
+    invalid_patch = ProposePatch("sup_app5", "flaky", "def flaky(:\n", "syntax error")
+    brain = ScriptedBrain([invalid_patch, ProposePatch("sup_app5", "flaky", GOOD_PATCH, "scripted")])
+    report = supervise(mod.run, brain, app_root="sup_app5")
+    assert report.healed and report.result == 42
+    assert report.gate_failures == 1 and report.attempts == 2
+    assert len(brain.seen) == 2
+
+
+def test_patch_error_on_apply_counts_as_gate_failure():
+    mod = _make_app("sup_app6")
+    # First ProposePatch targets a qualname that doesn't exist (passes gates but fails at apply time)
+    missing_qualname_patch = ProposePatch("sup_app6", "no_such_fn", "def no_such_fn():\n    return 42\n", "target missing")
+    brain = ScriptedBrain([missing_qualname_patch, ProposePatch("sup_app6", "flaky", GOOD_PATCH, "scripted")])
+    report = supervise(mod.run, brain, app_root="sup_app6")
+    assert report.healed and report.result == 42
+    assert report.gate_failures == 1
+
+
+class CrashingBrain:
+    """observe() raises immediately, every time."""
+
+    name = "crashing"
+
+    def observe(self, event):
+        raise RuntimeError("brain blew up")
+
+    def narrate(self, context):
+        return context
+
+
+class PatchThenCrashBrain:
+    """First observe() returns a patch that doesn't fix the bug; second observe() raises."""
+
+    name = "patch-then-crash"
+
+    def __init__(self, patch):
+        self.patch = patch
+        self.calls = 0
+
+    def observe(self, event):
+        self.calls += 1
+        if self.calls == 1:
+            return self.patch
+        raise RuntimeError("crashed on second look")
+
+    def narrate(self, context):
+        return context
+
+
+def test_supervisor_survives_brain_crash_on_first_observe():
+    mod = _make_app("sup_app7")
+    brain = CrashingBrain()
+    report = supervise(mod.run, brain, app_root="sup_app7")
+    assert not report.healed
+    assert report.error == "brain crashed: RuntimeError: brain blew up"
+    assert report.patch_ids == []
+    assert all(not r.applied for r in report.store.history())
+
+
+def test_supervisor_rolls_back_all_patches_when_brain_crashes_after_partial_healing():
+    mod = _make_app("sup_app8")
+    still_broken = ProposePatch("sup_app8", "flaky", "def flaky():\n    return 1 + None\n", "still broken")
+    brain = PatchThenCrashBrain(still_broken)
+    report = supervise(mod.run, brain, app_root="sup_app8", max_attempts=3)
+    assert not report.healed
+    assert "brain crashed" in report.error
+    assert len(report.patch_ids) == 1  # the first (non-fixing) patch was applied
+    assert all(not r.applied for r in report.store.history())
