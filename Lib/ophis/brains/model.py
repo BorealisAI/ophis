@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
+MODELS_DIR = Path(os.environ.get("OPHIS_MODELS_DIR") or Path.cwd() / "models").expanduser().resolve()
 DEFAULT_7B = MODELS_DIR / "qwen2.5-coder-7b-instruct-q4_k_m.gguf"
 SMOLLM3_3B = MODELS_DIR / "SmolLM3-3B-Q4_K_M.gguf"  # the harness's tool-calling model
 GEMMA_12B = MODELS_DIR / "gemma-4-12b-it-Q4_K_M.gguf"  # larger tool-calling swap
