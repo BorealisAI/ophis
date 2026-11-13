@@ -1,8 +1,9 @@
 """Shared base class and helpers for the Ophis tests.
 
-`OphisTestCase` replaces the pytest scaffolding the suite used to rely on
-(the autouse volition reset from conftest.py, `tmp_path`, `monkeypatch`,
-and `@pytest.mark.model`).
+`OphisTestCase` gives each test a clean volition engine, a temporary
+directory (`tmp_path`), reversible patching helpers (`setattr`, `setenv`,
+`chdir`, ...), and `requires_models` gates the tests that need downloaded
+model weights.
 """
 import importlib
 import os
@@ -57,7 +58,7 @@ class OphisTestCase(unittest.TestCase):
         volition.uninstall()
         self.addCleanup(volition.uninstall)
 
-    # -- temporary directory (pytest's tmp_path) ---------------------------
+    # -- temporary directory (per-test temp dir) ---------------------------
 
     @property
     def tmp_path(self):
