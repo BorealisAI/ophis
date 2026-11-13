@@ -5,6 +5,7 @@ directory (`tmp_path`), reversible patching helpers (`setattr`, `setenv`,
 `chdir`, ...), and `requires_models` gates the tests that need downloaded
 model weights.
 """
+import functools
 import importlib
 import os
 import pathlib
@@ -13,7 +14,7 @@ import sys
 import tempfile
 import unittest
 
-from test.support import os_helper
+from test.support import os_helper, warnings_helper
 
 from ophis.substrate import volition
 
@@ -25,11 +26,18 @@ MODELS_ENV = "OPHIS_TEST_MODELS"
 
 def requires_models(test):
     """Skip unless OPHIS_TEST_MODELS=1 (these tests need downloaded model
-    weights, found through OPHIS_MODELS_DIR)."""
+    weights, found through OPHIS_MODELS_DIR).
+
+    Loading a model imports numpy, which installs warnings filters; they are
+    restored afterwards so regrtest does not report a changed environment."""
+    @functools.wraps(test)
+    def wrapper(*args, **kwargs):
+        with warnings_helper.save_restore_warnings_filters():
+            return test(*args, **kwargs)
     return unittest.skipUnless(
         os.environ.get(MODELS_ENV) == "1",
         f"needs downloaded models: set {MODELS_ENV}=1 and OPHIS_MODELS_DIR",
-    )(test)
+    )(wrapper)
 
 
 def _resolve_target(target):
