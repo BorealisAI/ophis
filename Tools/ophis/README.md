@@ -22,12 +22,12 @@ The model backends and the MCP and Anthropic clients are imported lazily, so
 
 ## Tests
 
-    ./python.exe -m pytest Lib/test/test_ophis -q
+    ./python.exe -m test test_ophis
 
-The tests still use pytest. `./python.exe -m test test_ophis` reports the
-module as skipped, with the message "test_ophis is a pytest suite for now: run
-./python.exe -m pytest Lib/test/test_ophis", because the suite is not yet
-converted to unittest.
+The four tests that need downloaded model weights are skipped by default. To
+run them, set `OPHIS_TEST_MODELS=1` and `OPHIS_MODELS_DIR`:
+
+    OPHIS_TEST_MODELS=1 OPHIS_MODELS_DIR=/path/to/models ./python.exe -m test test_ophis
 
 ## Models
 

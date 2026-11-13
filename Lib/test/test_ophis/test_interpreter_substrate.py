@@ -9,14 +9,9 @@ raise, when the brain has no opinion, has no `observe_resumable` method, or
 itself raises.
 
 Since the hook API only exists on the fork interpreter, the real assertions
-below only run for real under `cpython/python.exe`. Same two-tier shape as
-tests/test_fork_faithful_control.py:
+below only run for real under `cpython/python.exe`. Run it under the fork:
   - the tests are ordinary unittest methods in this class, gated by
     `needs_hook_api` so they SKIP (not error) under stock CPython
-  - `test_runs_under_fork` spawns the fork's own `python.exe -m unittest` over
-    this same file so the gated tests actually execute for real; a
-    recursion-guard env var stops that inner run from spawning yet another
-    subprocess
   - `test_module_imports_cleanly_on_stock_python` and
     `test_install_raises_clear_error_without_hook_api` pin down stock-Python
     behavior: importing this module never explodes, and install() fails
@@ -29,7 +24,6 @@ OPHIS_FORK_DIR / OPHIS_FORK_PY.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -46,21 +40,9 @@ needs_hook_api = unittest.skipIf(
     not HAS_HOOK_API,
     (
         "requires the fork's sys._ophis_set_resolve_hook API -- run under "
-        f"{FORK_PY} (see test_runs_under_fork)"
+        f"{FORK_PY}"
     ),
 )
-needs_fork = unittest.skipIf(
-    not FORK_PY.exists(),
-    (
-        f"fork interpreter not built at {FORK_PY} -- run Tools/ophis/build.sh "
-        "(override the location with OPHIS_FORK_DIR or OPHIS_FORK_PY)"
-    ),
-)
-
-# Recursion guard: test_runs_under_fork spawns `FORK_PY -m unittest` over THIS
-# file. Without the guard, that inner run would hit test_runs_under_fork
-# again and spawn another subprocess, forking forever.
-_IN_FORK_SUBPROCESS = os.environ.get("_OPHIS_FORK_TEST_SUBPROCESS") == "1"
 
 
 class ScriptedResumer:
@@ -315,26 +297,3 @@ class SubstrateTests(OphisTestCase):
         substrate = ResumableSubstrate(NoOpinionBrain())
         with self.assertRaisesRegex(RuntimeError, "fork"):
             substrate.install()
-
-    @unittest.skipIf(
-        _IN_FORK_SUBPROCESS,
-        "recursion guard: this file is already running inside a fork subprocess",
-    )
-    @needs_fork
-    def test_runs_under_fork(self):
-        """Actually exercises the @needs_hook_api tests above by re-running this
-        file under the fork's own unittest -- the hook API only exists there."""
-        env = dict(os.environ, _OPHIS_FORK_TEST_SUBPROCESS="1")
-        result = subprocess.run(
-            [str(FORK_PY), "-m", "unittest", "-q", Path(__file__).name],
-            cwd=Path(__file__).resolve().parent,
-            capture_output=True,
-            text=True,
-            env=env,
-        )
-        self.assertEqual(
-            result.returncode,
-            0,
-            "substrate suite did not pass under the fork\n"
-            f"--- stdout ---\n{result.stdout}\n--- stderr ---\n{result.stderr}",
-        )
