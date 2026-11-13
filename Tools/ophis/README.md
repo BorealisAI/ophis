@@ -24,8 +24,8 @@ The model backends and the MCP and Anthropic clients are imported lazily, so
 
     ./python.exe -m test test_ophis
 
-The four tests that need downloaded model weights are skipped by default. To
-run them, set `OPHIS_TEST_MODELS=1` and `OPHIS_MODELS_DIR`:
+Four tests are skipped by default: three need downloaded model weights and one
+needs an `ANTHROPIC_API_KEY`. To run them, set `OPHIS_TEST_MODELS=1` and `OPHIS_MODELS_DIR`:
 
     OPHIS_TEST_MODELS=1 OPHIS_MODELS_DIR=/path/to/models ./python.exe -m test test_ophis
 
