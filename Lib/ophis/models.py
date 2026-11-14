@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import json
 import os
 import shutil
 import sys
@@ -27,7 +28,7 @@ from pathlib import Path
 __all__ = [
     "CatalogEntry", "CATALOG", "DEFAULT_MODEL", "ModelNotInstalled", "ChecksumError",
     "models_dir", "default_model_path", "installed_path", "require_installed",
-    "total_memory", "sha256_file", "verify", "download",
+    "total_memory", "sha256_file", "verify", "record_verified", "is_verified", "download",
 ]
 
 GiB = 1024 ** 3
@@ -196,6 +197,49 @@ def verify(path, entry: CatalogEntry, progress=None) -> None:
             f"{path} has SHA-256 {actual}; {entry.name} should be {entry.sha256}")
 
 
+def _record_path(path: Path) -> Path:
+    return path.with_name(path.name + ".verified")
+
+
+def _stamp(path: Path) -> dict:
+    st = path.resolve().stat()    # the file itself, through a link
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def record_verified(entry: CatalogEntry, path) -> None:
+    """Write a note beside `path` saying it was checked against `entry`'s
+    SHA-256, with the size and modification time it had.  If the file later
+    changes, the note no longer matches and the file is hashed again."""
+    path = Path(path)
+    try:
+        _record_path(path).write_text(json.dumps(
+            {"sha256": entry.sha256, **_stamp(path)}), encoding="utf-8")
+    except OSError:
+        pass          # a read-only directory just means hashing again next time
+
+
+def is_verified(entry: CatalogEntry, path, progress=None) -> bool:
+    """True if `path` is the file `entry` describes, by checksum -- not by size
+    alone.  A matching note left by `record_verified` is trusted while the file's
+    size and modification time are unchanged; otherwise the file is hashed (and
+    a note written if it matches)."""
+    path = Path(path)
+    if not path.is_file():
+        return False
+    try:
+        note = json.loads(_record_path(path).read_text(encoding="utf-8"))
+        if note == {"sha256": entry.sha256, **_stamp(path)}:
+            return True
+    except (OSError, ValueError):
+        pass
+    try:
+        verify(path, entry, progress)
+    except ChecksumError:
+        return False
+    record_verified(entry, path)
+    return True
+
+
 def download(entry: CatalogEntry, dest_dir, *, progress=None, retries: int = 5,
              backoff: float = 2.0, timeout: float = 60.0) -> Path:
     """Download `entry` into `dest_dir` and return the installed path.
@@ -235,7 +279,9 @@ def download(entry: CatalogEntry, dest_dir, *, progress=None, retries: int = 5,
             error = e
         else:
             continue
-        failures += 1
+        # An attempt that got somewhere does not count against the limit: only
+        # a run of attempts with no progress gives up.
+        failures = 0 if (part.stat().st_size if part.exists() else 0) > have else failures + 1
         if failures > retries:
             raise OSError(
                 f"Download interrupted ({error}). Run the same command again to "
@@ -248,7 +294,21 @@ def download(entry: CatalogEntry, dest_dir, *, progress=None, retries: int = 5,
         part.unlink(missing_ok=True)   # a bad file must not be resumed
         raise
     os.replace(part, final)
+    record_verified(entry, final)
     return final
+
+
+def _resumes_at(response, offset: int) -> bool:
+    """True if `response` is a 206 whose Content-Range starts at `offset`."""
+    if getattr(response, "status", 200) != 206:
+        return False
+    header = response.headers.get("Content-Range", "")
+    try:
+        unit, _, rest = header.partition(" ")
+        start = int(rest.split("-", 1)[0])
+    except ValueError:
+        return False
+    return unit == "bytes" and start == offset
 
 
 def _fetch_into(entry, part: Path, have: int, progress, timeout) -> None:
@@ -263,8 +323,12 @@ def _fetch_into(entry, part: Path, have: int, progress, timeout) -> None:
             return _fetch_into(entry, part, 0, progress, timeout)
         raise
     with response:
-        if have and getattr(response, "status", 200) != 206:
-            have = 0                      # the server ignored the range: take it all again
+        if have and not _resumes_at(response, have):
+            # The server ignored the range, or answered for a different
+            # offset: appending would corrupt the file, so take it all again.
+            response.close()
+            part.unlink()
+            return _fetch_into(entry, part, 0, progress, timeout)
         done = have
         with open(part, "ab" if have else "wb") as out:
             if progress:

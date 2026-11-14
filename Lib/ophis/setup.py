@@ -64,9 +64,15 @@ class _Progress:
         return text
 
 
-def _installed(entry: CatalogEntry, directory: Path) -> bool:
+def _installed(entry: CatalogEntry, directory: Path, out=None) -> bool:
+    """True if the entry's file is in `directory` and is the right file by
+    checksum (a size match alone proves nothing).  The checksum is read from
+    the note left when the file was verified, or computed."""
     path = directory / entry.filename
-    return path.is_file() and path.stat().st_size == entry.size
+    if not path.is_file():
+        return False
+    progress = _Progress("Checking", out) if out is not None else None
+    return models.is_verified(entry, path, progress)
 
 
 def _fit(entry: CatalogEntry, memory: int | None) -> bool:
@@ -81,7 +87,9 @@ def _print_list(catalog, directory: Path, memory: int | None, out) -> None:
     print(f"Models directory: {directory}", file=out)
     for entry in catalog.values():
         marks = []
-        marks.append("installed" if _installed(entry, directory) else "not installed")
+        present = (directory / entry.filename).is_file()
+        marks.append("installed" if _installed(entry, directory, out)
+                     else "present but not the right file" if present else "not installed")
         if not _fit(entry, memory):
             marks.append(f"needs {entry.min_memory / GiB:.0f} GiB of memory")
         print(f"  {entry.name}: {entry.description} [{', '.join(marks)}]", file=out)
@@ -91,43 +99,59 @@ def _adopt(source: Path, entry: CatalogEntry, directory: Path, *, link: bool,
            verify: bool, out) -> Path:
     if not source.is_file():
         raise SystemExit(f"setup: {source} is not a file")
-    if verify:
-        print(f"Checking {source} ...", file=out)
-        try:
-            models.verify(source, entry, _Progress("Checking", out))
-        except models.ChecksumError as e:
-            raise SystemExit(
-                f"setup: {e}\nThat is not the file for {entry.name}. "
-                "Use --no-verify to adopt it anyway.") from None
     directory.mkdir(parents=True, exist_ok=True)
     final = directory / entry.filename
     if final.exists() and final.resolve() == source.resolve():
         print(f"{source} is already the installed file", file=out)
         return final
-    if final.is_symlink() or final.exists():
-        final.unlink()
-    if link:
-        final.symlink_to(source.resolve())
-        print(f"Linked {final} -> {source.resolve()}", file=out)
+    # The new file is built under a temporary name beside the final one and
+    # moved into place in one step, so a failure or Ctrl-C at any point leaves
+    # whatever was installed before untouched.  The name does not end in .part,
+    # which download() would try to resume.
+    tmp = final.with_name(f"{final.name}.adopt-{os.getpid()}.tmp")
+    try:
+        if link:
+            if verify:
+                print(f"Checking {source} ...", file=out)
+                _verify_or_exit(source, entry, out)
+            tmp.symlink_to(source.resolve())
+        else:
+            total = source.stat().st_size
+            free = shutil.disk_usage(directory).free
+            if total > free:
+                raise SystemExit(
+                    f"setup: not enough disk space in {directory}: need "
+                    f"{total / GiB:.1f} GiB, {free / GiB:.1f} GiB free. "
+                    "Use --link to avoid copying.")
+            progress = _Progress("Copying", out)
+            done = 0
+            with open(source, "rb") as src, open(tmp, "wb") as dst:
+                while chunk := src.read(1 << 20):
+                    dst.write(chunk)
+                    done += len(chunk)
+                    progress(done, total)
+            if verify:
+                print(f"Checking the copy ...", file=out)
+                _verify_or_exit(tmp, entry, out)
+        os.replace(tmp, final)
+    except BaseException:
+        tmp.unlink(missing_ok=True)       # also removes a symlink without following it
+        raise
+    if verify:
+        models.record_verified(entry, final)
     else:
-        part = final.with_name(final.name + ".part")
-        total = source.stat().st_size
-        free = shutil.disk_usage(directory).free
-        if total > free:
-            raise SystemExit(
-                f"setup: not enough disk space in {directory}: need "
-                f"{total / GiB:.1f} GiB, {free / GiB:.1f} GiB free. "
-                "Use --link to avoid copying.")
-        progress = _Progress("Copying", out)
-        done = 0
-        with open(source, "rb") as src, open(part, "wb") as dst:
-            while chunk := src.read(1 << 20):
-                dst.write(chunk)
-                done += len(chunk)
-                progress(done, total)
-        os.replace(part, final)
-        print(f"Copied to {final}", file=out)
+        models._record_path(final).unlink(missing_ok=True)   # nothing vouches for it
+    print((f"Linked {final} -> {source.resolve()}" if link else f"Copied to {final}"), file=out)
     return final
+
+
+def _verify_or_exit(path: Path, entry: CatalogEntry, out) -> None:
+    try:
+        models.verify(path, entry, _Progress("Checking", out))
+    except models.ChecksumError as e:
+        raise SystemExit(
+            f"setup: {e}\nThat is not the file for {entry.name}. "
+            "Use --no-verify to adopt it anyway.") from None
 
 
 def main(argv=None, *, catalog=None, out=None) -> int:
@@ -178,7 +202,7 @@ def main(argv=None, *, catalog=None, out=None) -> int:
     if args.link and not args.source:
         parser.error("--link needs --from")
     final = directory / entry.filename
-    if _installed(entry, directory) and not args.force:
+    if not args.force and _installed(entry, directory, out):
         print(f"{entry.name} is already installed at {final}", file=out)
         return 0
 

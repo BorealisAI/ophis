@@ -32,6 +32,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        try:
+            self._get()
+        except (BrokenPipeError, ConnectionResetError):
+            pass          # the client hung up on purpose
+
+    def _get(self):
         server = self.server
         server.requests.append(dict(self.headers))
         if server.status_first:
@@ -56,14 +62,19 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             self.send_response(206)
-            self.send_header("Content-Range", f"bytes {start}-{len(payload) - 1}/{len(payload)}")
+            shown = start + 1 if server.bad_content_range else start
+            server.bad_content_range = False
+            self.send_header("Content-Range", f"bytes {shown}-{len(payload) - 1}/{len(payload)}")
         else:
             self.send_response(200)
         body = payload[start:]
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        if server.cut_after is not None:
-            cut, server.cut_after = server.cut_after, None
+        if server.cut_after is not None or server.cuts:
+            if server.cuts:
+                cut = server.cuts.pop(0)
+            else:
+                cut, server.cut_after = server.cut_after, None
             self.wfile.write(body[:cut])
             self.wfile.flush()
             self.close_connection = True
@@ -76,6 +87,8 @@ class _Server(http.server.ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.requests = []
         self.cut_after = None
+        self.cuts = []                 # cut each request after these many bytes, in turn
+        self.bad_content_range = False
         self.status_first = None
         self.ignore_range = False
         self.payload = DATA
@@ -167,14 +180,30 @@ class DownloadTests(_NetworkCase):
         self.assertEqual(self.server.requests[1]["Range"], "bytes=700000-")
 
     def test_giving_up_keeps_the_part_file_for_the_next_run(self):
-        self.server.cut_after = 500_000
-        with self.assertRaisesRegex(OSError, "resume"):
-            models.download(self.entry, self.dest, retries=0)
+        self.dest.mkdir()
         part = self.dest / "fake-Q4.gguf.part"
+        part.write_bytes(DATA[:500_000])
+        self.server.cuts = [0, 0, 0]               # three attempts with no progress
+        with self.assertRaisesRegex(OSError, "resume"):
+            models.download(self.entry, self.dest, retries=1, backoff=0)
         self.assertEqual(part.stat().st_size, 500_000)
         self.assertFalse((self.dest / "fake-Q4.gguf").exists())
         models.download(self.entry, self.dest)
         self.assertEqual((self.dest / "fake-Q4.gguf").read_bytes(), DATA)
+
+    def test_retries_count_only_attempts_without_progress(self):
+        self.server.cuts = [600_000, 600_000, 600_000, 600_000]
+        models.download(self.entry, self.dest, retries=1, backoff=0)
+        self.assertEqual((self.dest / "fake-Q4.gguf").read_bytes(), DATA)
+        self.assertEqual(len(self.server.requests), 5)
+
+    def test_a_content_range_for_another_offset_restarts_from_zero(self):
+        self.dest.mkdir()
+        (self.dest / "fake-Q4.gguf.part").write_bytes(DATA[:1_000_000])
+        self.server.bad_content_range = True
+        models.download(self.entry, self.dest)
+        self.assertEqual((self.dest / "fake-Q4.gguf").read_bytes(), DATA)
+        self.assertNotIn("Range", self.server.requests[-1])
 
     def test_a_transient_server_error_is_retried(self):
         self.server.status_first = 503
@@ -279,6 +308,76 @@ class SetupCommandTests(_NetworkCase):
         self.assertEqual(final.read_bytes(), DATA)
         self.assertFalse(final.is_symlink())
         self.assertEqual(self.server.requests, [])    # no network
+
+    def test_a_forced_adopt_that_fails_leaves_the_installed_file_alone(self):
+        self.run_setup()
+        final = self.dest / "fake-Q4.gguf"
+        bad = self.tmp_path / "bad.gguf"
+        bad.write_bytes(bytes(len(DATA)))
+        with self.assertRaises(SystemExit):
+            self.run_setup("--from", str(bad), "--force")
+        self.assertEqual(final.read_bytes(), DATA)
+        self.assertEqual(sorted(p.name for p in self.dest.iterdir()),
+                         ["fake-Q4.gguf", "fake-Q4.gguf.verified"])
+
+    def test_not_enough_disk_space_for_a_forced_copy_keeps_the_installed_file(self):
+        self.run_setup()
+        src = self.tmp_path / "mine.gguf"
+        src.write_bytes(DATA)
+        self.setattr("shutil.disk_usage",
+                     lambda path: type("U", (), {"free": 10, "total": 100, "used": 90})())
+        with self.assertRaisesRegex(SystemExit, "disk space"):
+            self.run_setup("--from", str(src), "--force")
+        self.assertEqual((self.dest / "fake-Q4.gguf").read_bytes(), DATA)
+
+    def test_an_interrupted_forced_copy_leaves_no_temporary_and_no_part(self):
+        self.run_setup()
+        src = self.tmp_path / "mine.gguf"
+        src.write_bytes(DATA)
+        real = setup._Progress.__call__
+
+        def interrupt(progress, done, total):
+            if progress.label == "Copying" and done > 1_000_000:
+                raise KeyboardInterrupt
+            return real(progress, done, total)
+
+        self.setattr("ophis.setup._Progress.__call__", interrupt)
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_setup("--from", str(src), "--force")
+        self.assertEqual(sorted(p.name for p in self.dest.iterdir()),
+                         ["fake-Q4.gguf", "fake-Q4.gguf.verified"])
+        self.assertEqual((self.dest / "fake-Q4.gguf").read_bytes(), DATA)
+
+    def test_the_copy_is_checked_not_only_the_source(self):
+        src = self.tmp_path / "mine.gguf"
+        src.write_bytes(DATA)
+        real_verify = models.verify
+        # corrupt the temporary after it is written but before it is checked
+        def verify_after_damage(path, entry, progress=None):
+            if str(path).endswith(".tmp"):
+                Path(path).write_bytes(bytes(len(DATA)))
+            return real_verify(path, entry, progress)
+
+        self.setattr("ophis.models.verify", verify_after_damage)
+        with self.assertRaises(SystemExit):
+            self.run_setup("--from", str(src))
+        self.assertFalse(self.dest.exists() and any(self.dest.iterdir()))
+
+    def test_a_file_of_the_right_size_but_other_content_is_not_installed(self):
+        self.dest.mkdir()
+        (self.dest / "fake-Q4.gguf").write_bytes(bytes(len(DATA)))
+        _, text = self.run_setup("--list")
+        self.assertIn("present but not the right file", text)
+        code, text = self.run_setup()
+        self.assertEqual(code, 0, text)
+        self.assertEqual((self.dest / "fake-Q4.gguf").read_bytes(), DATA)
+
+    def test_a_changed_file_loses_its_verified_note(self):
+        self.run_setup()
+        final = self.dest / "fake-Q4.gguf"
+        self.assertTrue(models.is_verified(self.entry, final))
+        final.write_bytes(bytes(len(DATA)))     # same size, new content and time
+        self.assertFalse(models.is_verified(self.entry, final))
 
     def test_from_with_link_leaves_the_file_where_it_is(self):
         src = self.tmp_path / "mine.gguf"
