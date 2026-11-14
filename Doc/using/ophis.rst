@@ -157,13 +157,22 @@ run somewhere other than a development machine.
 Sealing
 -------
 
-A sealed program never asks the model for a :keyword:`posit`.  Set
+A sealed engine never asks the model for a :keyword:`posit`.  Set
 :envvar:`OPHIS_SEALED` to ``1`` (or use :option:`-X ophis_sealed <-X>`) and
-every posit raises :exc:`ophis.substrate.volition.SealedVolitionError`, except
-for posits that have a recorded resolution to replay.  ``OPHIS_BRAIN=0`` has
-the same effect.  Because every posit goes through one engine, this seals every
-posit in the program, whatever the call stack.  The variable is honoured even
-when the interpreter runs with :option:`-E` or :option:`-I`.
+every posit that the engine resolves raises
+:exc:`ophis.substrate.volition.SealedVolitionError`, except for posits that have
+a recorded resolution to replay.  ``OPHIS_BRAIN=0`` has the same effect.  The
+variable is honoured even when the interpreter runs with :option:`-E` or
+:option:`-I`.
+
+The switch is read when the engine is installed, which happens at the first
+posit or at a call of :func:`ophis.substrate.volition.install` or
+:func:`~ophis.substrate.volition.using`, and not at each posit.  A call of
+``install(..., sealed=False)`` in code overrides it.  Code that runs in the
+process can also install, replace or remove the resolver.  Sealing, like the
+workbench off switch below, protects against the environment and the command
+line.  It does not protect against code that is already running in the
+process.
 
 To pin the answers that an earlier run gave, record the resolutions in a
 :class:`ophis.substrate.provenance.ProvenanceLog` and replay the log; see
@@ -179,8 +188,10 @@ deployment may want it to be impossible to switch on.  There are three
 independent switches, any one of which is enough.  Each is checked every time
 the process is about to park.
 
-* Set :envvar:`OPHIS_DISABLE_WORKBENCH` to a non-empty value other than ``0``,
-  ``false``, ``no`` or ``off``.  It is read when the interpreter starts, even
+* Set :envvar:`OPHIS_DISABLE_WORKBENCH`.  Unset, empty or only blanks, or
+  ``0``, ``false``, ``no`` or ``off`` (in any case, with blanks around it
+  ignored), it does not disable the workbench; any other value does.  It is
+  read when the interpreter starts, even
   under :option:`-E` and :option:`-I`, and code in the process cannot undo it by
   changing :data:`os.environ`.
 * Start the interpreter with :option:`-X ophis_disable_workbench <-X>`.

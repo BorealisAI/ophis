@@ -691,8 +691,9 @@ Miscellaneous options
      :envvar:`OPHIS_WORKBENCH`.
 
    * ``-X ophis_disable_workbench`` makes the workbench impossible to enable.
-     *Ophis distribution only.*  Any value except an empty one, ``0``,
-     ``false``, ``no`` and ``off`` has this effect, and so does no value.  See
+     *Ophis distribution only.*  A value that is empty or only blanks, or
+     ``0``, ``false``, ``no`` or ``off`` (in any case, with blanks around it
+     ignored), does not disable; any other value does, and so does no value.  See
      :ref:`ophis-startup-switches` and :envvar:`OPHIS_DISABLE_WORKBENCH`.
 
    * :samp:`-X ophis_brain={SPEC}`, ``-X ophis_sealed``,
@@ -1424,8 +1425,9 @@ Under :option:`-E` and :option:`-I`, the three variables are ignored.  The
 
 .. envvar:: OPHIS_DISABLE_WORKBENCH
 
-   If it is set to anything other than an empty string, ``0``, ``false``, ``no``
-   or ``off`` (in any case, with blanks ignored), the workbench cannot be
+   If it is unset, empty or only blanks, or is ``0``, ``false``, ``no`` or
+   ``off`` (in any case, with blanks around it ignored), the workbench is not
+   disabled.  Any other value means that the workbench cannot be
    enabled by any means, and a process never parks or connects, whatever else is
    set.  Unlike the other variables, an unusual value is never an error:
    ``OPHIS_DISABLE_WORKBENCH=maybe`` disables the workbench.  If the variable
@@ -1514,7 +1516,13 @@ has no meaning without a value: a bare ``-X ophis_name`` raises
 
    The path of the socket of the tool that operates a parked process.  The
    default is :file:`.ophis/workbench.sock` under the directory in which the
-   workbench was enabled.
+   workbench was enabled.  If that path is too long for a Unix socket, the
+   default is :file:`{tmpdir}/ophis-{uid}/{digest}.sock`, where *tmpdir* is the
+   temporary directory and *digest* is the first 16 hexadecimal digits of the
+   SHA-256 of the absolute directory; if that is too long as well, it is
+   :file:`/tmp/ophis-{uid}/{digest}.sock`.  A path that is too long and was
+   set with this variable is reported on standard error, and the process does
+   not park.
 
    See also the :option:`-X ophis_workbench_socket <-X>` command-line option.
 

@@ -244,6 +244,12 @@ The option ``OPHIS_SEALED`` is one of the two variables that are honoured even
 when the interpreter is started with :option:`-E` or :option:`-I`.  See
 :ref:`ophis-envvars`.
 
+The option is read when the engine is installed, that is at the first posit or
+at a call of :func:`install` or :func:`using`, and not at each posit; an
+explicit ``sealed=False`` overrides it.  Code that already runs in the process
+can install, replace or remove the resolver.  Sealing therefore protects
+against the environment and the command line, not against code in the process.
+
 Finding every posit
 ^^^^^^^^^^^^^^^^^^^
 
@@ -356,12 +362,14 @@ The hook is called at these operations.  Only these failures can be resolved.
      - Failure
      - ``operands``
    * - ``"load_name"``
-     - A name that is not defined, in a class body or at module level, or a
-       local variable that is unbound.  The exception has not been created yet.
+     - A name that is not defined, in a class body or at module level, a
+       local variable that is unbound, or a free (closure) variable that is
+       unbound.  For the first, *exception* is ``None``; for an unbound local
+       it is the :exc:`UnboundLocalError`, and for an unbound free variable it
+       is the :exc:`NameError`, already created.
      - ``(name,)``
    * - ``"load_global"``
-     - A name that is not defined, in a function.  The exception has not been
-       created yet.
+     - A name that is not defined, in a function.  *exception* is ``None``.
      - ``(name,)``
    * - ``"load_attr"``
      - An :exc:`AttributeError` from a plain attribute load.  The attribute in
@@ -387,6 +395,21 @@ The hook is called at these operations.  Only these failures can be resolved.
 A failure that happens while the hook itself is running is not passed to the
 hook again.
 
+.. _ophis-runpy-limitation:
+
+.. rubric:: Current limitation: programs run through runpy
+
+When the ``__main__`` module of a program is executed through :mod:`runpy`,
+that is, with :program:`python -m module`, with :program:`python -m
+ophis.workbench run script.py`, or with :func:`runpy.run_path`, a failing
+operation that raises :exc:`AttributeError`, :exc:`LookupError` (including
+:exc:`KeyError` and :exc:`IndexError`) or :exc:`StopIteration` is declined by
+the workbench's failure handler and by live healing.  The check for a C caller
+that might swallow such an exception (:func:`caught_by_c_caller`) treats the
+module body as entered from C.  Failures of other types are handled, and the
+same file run directly as a script (``python script.py``) is handled for all
+types.
+
 .. class:: FailureContext
 
    A frozen dataclass that a handler receives, with the attributes:
@@ -401,8 +424,10 @@ hook again.
       A tuple, as in the table.
 
    ``exception``
-      The exception that was raised, or ``None`` for ``"load_name"`` and
-      ``"load_global"``, which are resolved before an exception is created.
+      The exception that was raised.  It is ``None`` only for an undefined
+      name at module level, in a class body or as a global (``"load_global"``);
+      an unbound local or free variable, reported as ``"load_name"``, comes
+      with its :exc:`UnboundLocalError` or :exc:`NameError`.
 
 .. class:: Resolve(value)
 
@@ -518,6 +543,9 @@ instance of the failure, not its cause: the source is not changed.
    * a ``try`` statement with an ``except`` clause covers the operation inside
      the block, such as one that the program wrote itself (see
      :func:`~ophis.resolve.would_be_caught`).
+
+   See :ref:`ophis-runpy-limitation` for a case in which the second condition
+   applies to a whole program.
 
    For example::
 
@@ -1060,14 +1088,9 @@ described in :ref:`ophis-runtime`:
   waits, counted from the moment the process begins to park.  The default is
   300.  A value that is not a number means 300.
 
-.. note::
-
-   With :program:`python -m ophis.workbench run`, a failure of type
-   :exc:`AttributeError`, :exc:`LookupError` (such as :exc:`KeyError`) or
-   :exc:`StopIteration` in the script was not parked in the tests that were
-   made for this page, while a :exc:`TypeError` was.  The script is run by
-   :mod:`runpy`, which calls it from C.  Use :option:`-X ophis_workbench <-X>`
-   to park those failures.
+A failure of some types is not parked when the program's ``__main__`` module is
+run through :mod:`runpy`, which includes :program:`python -m ophis.workbench
+run`; see :ref:`ophis-runpy-limitation`.
 
 Ruling it out
 ^^^^^^^^^^^^^
@@ -1075,8 +1098,10 @@ Ruling it out
 The workbench can be made impossible to use.  The test is made every time the
 process is about to park, and in :func:`enable`.  There are three switches:
 
-* The variable :envvar:`OPHIS_DISABLE_WORKBENCH`.  It is honoured even under
-  :option:`-E` and :option:`-I`.
+* The variable :envvar:`OPHIS_DISABLE_WORKBENCH`.  Unset, empty, or only
+  blanks, or ``0``, ``false``, ``no`` or ``off`` (in any case, with blanks
+  around it ignored), it does not disable the workbench; any other value does.
+  It is honoured even under :option:`-E` and :option:`-I`.
 * The option :option:`-X ophis_disable_workbench <-X>`.
 * A build made without the workbench (see :option:`--without-ophis-workbench`).
   Importing :mod:`!ophis.workbench` then raises :exc:`ImportError`, whose
