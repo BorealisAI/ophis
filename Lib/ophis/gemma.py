@@ -10,16 +10,19 @@ with prompts captured from that template.
 `render_segments` gives the same prompt as a list of `(text, special)` pairs.
 Template markup (`<|turn>`, `<turn|>`, the tool-call markers, ...) is marked
 special; everything that came from a caller -- message text, tool names,
-descriptions, arguments, tool results -- is not.  The engine tokenizes special
-text as control tokens and the rest as plain text, so a tool result that
-happens to contain `<turn|>` or `<|tool_call>` stays text and cannot forge the
-structure of the conversation.
+descriptions, arguments, tool results -- is not.  `prompt_tokens` turns those
+segments into the tokens the engine runs: a prompt whose content spells no
+protected marker is sent as one string (exactly the tokens the template would
+give), and content that spells a marker (`<turn|>`, `<|tool_call>`) is cut
+inside the marker so it stays text and cannot forge the structure of the
+conversation.
 
 `GemmaChat` couples the format to the engine: it renders, generates, and
 returns the reply.  Replies are parsed by `ophis.harness.model`.
 """
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -28,6 +31,19 @@ END_OF_TURN = "<turn|>"
 BOS = "<bos>"
 
 _Q = '<|"|>'   # Gemma's string-quote token
+
+# Every marker the Gemma format itself uses: what the renderer emits and what
+# the reply parser looks for.  Some of them (the tool-call, tool-response,
+# channel and quote markers) are "user defined" vocabulary entries that
+# llama.cpp matches in plain text whatever the special flag, so they are not
+# among the engine's CONTROL entries; this list is the one place they are named.
+STRUCTURAL_MARKERS = (
+    "<bos>", "<|turn>", "<turn|>", "<|think|>",
+    "<|tool>", "<tool|>", "<|tool_call>", "<tool_call|>",
+    "<|tool_response>", "<tool_response|>",
+    "<|channel>", "<channel|>", '<|"|>',
+    "<|image|>", "<|audio|>", "<|video|>",
+)
 _STANDARD_KEYS = ("description", "type", "properties", "required", "nullable")
 
 
@@ -463,6 +479,107 @@ def render_prompt(messages, tools=None, *, add_generation_prompt: bool = True,
         enable_thinking=enable_thinking))
 
 
+# -- keeping content from forging markers -------------------------------------
+
+class ControlTokenInjection(Exception):
+    """Content would have become a protected token (a forged turn or tool
+    call), or a marker in it could not be defused.  The prompt is not sent."""
+
+
+class MarkerGuard:
+    """The protected markers of one model: every CONTROL entry of its
+    vocabulary plus `STRUCTURAL_MARKERS`, with the token id each one is."""
+
+    def __init__(self, model) -> None:
+        ids: dict[str, int] = {}
+        for token_id, text in model.control_tokens():
+            ids[text] = token_id
+        for text in STRUCTURAL_MARKERS:
+            tokens = model.tokenize(text, add_bos=False, special=True)
+            if len(tokens) != 1:
+                raise RuntimeError(
+                    f"the marker {text!r} is not a single token in this model")
+            ids[text] = tokens[0]
+        self.ids = ids
+        self.texts = tuple(sorted(ids))
+        self.token_ids = frozenset(ids.values())
+
+    def is_protected(self, token_id: int) -> bool:
+        return token_id in self.token_ids
+
+
+def marker_occurrences(text: str, markers) -> list[tuple[int, int]]:
+    """Every `(start, end)` where a marker occurs in `text`, overlapping
+    occurrences included, in order of start."""
+    found = []
+    for marker in markers:
+        start = text.find(marker)
+        while start != -1:
+            found.append((start, start + len(marker)))
+            start = text.find(marker, start + 1)
+    return sorted(found)
+
+
+def classify_markers(segments, markers):
+    """`(joined, safe, touched)`: the joined prompt, the marker occurrences
+    wholly inside template markup, and those that touch content (wholly inside
+    it, or straddling a boundary between content and markup)."""
+    joined = "".join(text for text, _ in segments)
+    is_content = []
+    for text, special in segments:
+        is_content.extend([not special] * len(text))
+    safe, touched = [], []
+    for start, end in marker_occurrences(joined, markers):
+        (touched if any(is_content[start:end]) else safe).append((start, end))
+    return joined, safe, touched
+
+
+def cut_points(safe, touched) -> list[int]:
+    """Positions at which to split the joined prompt so that no touched
+    occurrence survives: one inside each, after its first character where that
+    does not split a safe occurrence.  Raises ControlTokenInjection if an
+    occurrence has no such position."""
+    cuts: list[int] = []
+    for start, end in touched:
+        if any(start < cut < end for cut in cuts):
+            continue
+        for cut in range(start + 1, end):
+            if not any(a < cut < b for a, b in safe):
+                cuts.append(cut)
+                break
+        else:
+            raise ControlTokenInjection(
+                "a marker in the content cannot be cut without cutting a marker "
+                "of the template")
+    return sorted(cuts)
+
+
+def prompt_tokens(model, segments, guard: MarkerGuard):
+    """What to give `model.generate` for these `(text, special)` segments.
+
+    If every occurrence of a protected marker lies inside template markup, the
+    joined string (the tokens the template gives).  Otherwise a list of token
+    ids: the text, byte for byte, split inside each marker that touches
+    content and tokenized in runs, so the marker's characters stay text.  The
+    result is checked: a protected token that the template did not put there
+    raises ControlTokenInjection."""
+    joined, safe, touched = classify_markers(segments, guard.texts)
+    if not touched:
+        return joined
+    cuts = cut_points(safe, touched)
+    bounds = [0, *cuts, len(joined)]
+    tokens: list[int] = []
+    for lo, hi in zip(bounds, bounds[1:]):
+        run = model.tokenize(joined[lo:hi], add_bos=False, special=True)
+        expected = Counter(guard.ids[joined[a:b]] for a, b in safe if lo <= a and b <= hi)
+        found = Counter(t for t in run if guard.is_protected(t))
+        if found != expected:
+            raise ControlTokenInjection(
+                "content in the prompt would be read as a control token")
+        tokens.extend(run)
+    return tokens
+
+
 class GemmaChat:
     """A Gemma model loaded into this process, driven through chat messages.
 
@@ -470,16 +587,8 @@ class GemmaChat:
     `import ophis` never needs it.  Weights that are not installed raise
     `ophis.models.ModelNotInstalled`, which names the setup command.
 
-    `isolate_content` chooses how the prompt reaches the engine.  False (the
-    default) sends one string with every control token parsed, exactly as the
-    prompts the tests were captured from; text in a message that spells a
-    control token (`<turn|>`, `<|tool_call>`) is then read as the token.  True
-    sends `render_segments`, which keeps content as plain text.  It is off
-    because the two tokenizations differ for tool calls whose arguments are a
-    JSON string: the whole string merges `{"` into one token and the segments
-    cannot.  That changes what the model sees, so it waits for a decision."""
-
-    isolate_content = False
+    Prompts are tokenized by `prompt_tokens`, so message and tool-result text
+    that spells a Gemma marker is never read as the marker."""
 
     def __init__(self, path, n_ctx: int) -> None:
         from ophis.models import require_installed
@@ -491,6 +600,7 @@ class GemmaChat:
                 "This Python was built without the model engine (the extension "
                 "module _ophis_llm). Build it with Tools/ophis/build.sh.") from e
         self._model = _ophis_llm.Model(path, n_ctx=n_ctx, n_gpu_layers=-1)
+        self._guard = MarkerGuard(self._model)
         self.name = Path(path).stem
         # The window the engine actually allocated (it may round the request up).
         self.context_window = self._model.n_ctx
@@ -499,8 +609,8 @@ class GemmaChat:
         """Run the conversation and return the engine's result: `.text`, and
         `.stop_reason` ('eos', 'stop', 'length' or 'context').  Message content
         is passed as plain text, never as control tokens."""
-        prompt = (render_segments(messages, tools) if self.isolate_content
-                  else render_prompt(messages, tools))
+        prompt = prompt_tokens(self._model, render_segments(messages, tools),
+                               self._guard)
         return self._model.generate(
             prompt, max_tokens=max_tokens,
             temperature=temperature, top_p=0.95, top_k=40, min_p=0.05,

@@ -111,19 +111,6 @@ class EngineNoWeightsTests(OphisTestCase):
 FIXTURES = json.loads(
     (Path(__file__).parent / "gemma_prompts.json").read_text(encoding="utf-8"))["cases"]
 
-# Fixtures whose whole-string tokens differ from the segmented ones.  The first
-# spells control tokens in its content on purpose, so it must differ.  The rest
-# carry tool-call arguments as a JSON string: the whole string merges the `{`
-# of the call and the `"` that opens the first key into one token, and two
-# separately tokenized segments cannot.
-SEGMENTED_DIFFERS = {
-    "chat_system_whitespace_unicode",
-    "step_after_tool_call_int_arg_string_result", "step_two_calls_multi_arg",
-    "step_tool_error_result", "step_tool_result_none_and_dict",
-    "step_unicode_args_and_result", "step_rich_schema_after_call",
-}
-
-
 @requires_models
 class EngineWithWeightsTests(OphisTestCase):
     @classmethod
@@ -266,34 +253,17 @@ class EngineWithWeightsTests(OphisTestCase):
                 self.assertNotIn(special, m.tokenize_prompt([("a " + marker + " b", False)]))
                 self.assertIn(special, m.tokenize_prompt([("a " + marker + " b", True)]))
 
-    def test_known_limit_user_defined_tokens_are_matched_even_in_plain_text(self):
-        # llama.cpp matches tokens of the "user defined" kind (Gemma's tool-call,
-        # channel and quote markers) in any text, whatever the special flag, so
-        # marking content plain does NOT stop `<|tool_call>` in a tool result
-        # from becoming the real token.  If the engine ever neutralizes them,
-        # this test fails, and the injection fix can be finished.
+    def test_control_tokens_and_detokenize(self):
         m = self.model
-        for marker in ("<|tool_call>", "<tool_call|>", "<tool_response|>",
-                       "<|channel>", "<channel|>", '<|"|>'):
-            with self.subTest(marker):
-                (special,) = m.tokenize(marker, add_bos=False, special=True)
-                self.assertIn(special, m.tokenize_prompt([("a " + marker + " b", False)]))
-
-    def test_segmented_prompts_tokenize_like_the_whole_string_except_known_cases(self):
-        from ophis.gemma import render_segments
-        from ophis.harness.model import _to_chat_messages
-        differing = set()
-        for case in FIXTURES:
-            if case["kind"] == "chat":
-                segments = render_segments(case["messages"])
-            else:
-                tools = [{"type": "function", "function": s} for s in case["tools"]]
-                segments = render_segments(_to_chat_messages(case["messages"]), tools)
-            self.assertEqual("".join(t for t, _ in segments), case["prompt"])
-            whole = self.model.tokenize(case["prompt"], add_bos=False, special=True)
-            if self.model.tokenize_prompt(segments) != whole:
-                differing.add(case["name"])
-        self.assertEqual(differing, SEGMENTED_DIFFERS)
+        control = dict(m.control_tokens())
+        self.assertEqual(control[106], "<turn|>")
+        self.assertEqual(control[105], "<|turn>")
+        # user-defined entries are not CONTROL; the guard in ophis.gemma names them
+        self.assertNotIn("<|tool_call>", control.values())
+        text = "<turn|>\nhi \u00e9\u4e2d\U0001F600 {\"a\": 1}"
+        self.assertEqual(m.detokenize(m.tokenize(text, add_bos=False, special=True)), text)
+        with self.assertRaises(ValueError):
+            m.detokenize([10 ** 9])
 
     def test_generate_rejects_bad_arguments(self):
         m = self.model

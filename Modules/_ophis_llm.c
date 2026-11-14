@@ -592,6 +592,88 @@ Model_tokenize(PyObject *op, PyObject *args, PyObject *kwds)
     return list;
 }
 
+/* The vocabulary entries with the CONTROL attribute, as (id, text) pairs. */
+static PyObject *
+Model_control_tokens(PyObject *op, PyObject *Py_UNUSED(args))
+{
+    ModelObject *self = (ModelObject *)op;
+    if (check_open(self) < 0) {
+        return NULL;
+    }
+    PyObject *list = PyList_New(0);
+    if (list == NULL) {
+        return NULL;
+    }
+    for (int32_t id = 0; id < self->n_vocab; id++) {
+        if (!(llama_vocab_get_attr(self->vocab, id) & LLAMA_TOKEN_ATTR_CONTROL)) {
+            continue;
+        }
+        const char *text = llama_vocab_get_text(self->vocab, id);
+        if (text == NULL || text[0] == '\0') {
+            continue;
+        }
+        PyObject *pair = Py_BuildValue("(is)", (int)id, text);
+        if (pair == NULL || PyList_Append(list, pair) < 0) {
+            Py_XDECREF(pair);
+            Py_DECREF(list);
+            return NULL;
+        }
+        Py_DECREF(pair);
+    }
+    return list;
+}
+
+/* The text of a sequence of token ids, control tokens included. */
+static PyObject *
+Model_detokenize(PyObject *op, PyObject *arg)
+{
+    ModelObject *self = (ModelObject *)op;
+    if (check_open(self) < 0) {
+        return NULL;
+    }
+    PyObject *seq = PySequence_Fast(arg, "detokenize() needs a sequence of token ids");
+    if (seq == NULL) {
+        return NULL;
+    }
+    PyObject *bytes = PyBytes_FromStringAndSize(NULL, 0);
+    Py_ssize_t items = PySequence_Fast_GET_SIZE(seq);
+    for (Py_ssize_t i = 0; bytes != NULL && i < items; i++) {
+        long v = PyLong_AsLong(PySequence_Fast_GET_ITEM(seq, i));
+        if (v == -1 && PyErr_Occurred()) {
+            Py_CLEAR(bytes);
+            break;
+        }
+        if (v < 0 || v >= self->n_vocab) {
+            PyErr_Format(PyExc_ValueError, "token id %ld is outside the vocabulary", v);
+            Py_CLEAR(bytes);
+            break;
+        }
+        char piece[128];
+        int32_t n = llama_token_to_piece(self->vocab, (llama_token)v, piece,
+                                         sizeof(piece), 0, true);
+        if (n < 0) {
+            PyErr_Format(PyExc_RuntimeError,
+                         "the engine could not render token %ld as text", v);
+            Py_CLEAR(bytes);
+            break;
+        }
+        PyObject *chunk = PyBytes_FromStringAndSize(piece, n);
+        if (chunk == NULL) {
+            Py_CLEAR(bytes);
+            break;
+        }
+        PyBytes_ConcatAndDel(&bytes, chunk);
+    }
+    Py_DECREF(seq);
+    if (bytes == NULL) {
+        return NULL;
+    }
+    PyObject *text = PyUnicode_DecodeUTF8(PyBytes_AS_STRING(bytes),
+                                          PyBytes_GET_SIZE(bytes), "replace");
+    Py_DECREF(bytes);
+    return text;
+}
+
 static PyObject *
 Model_metadata(PyObject *op, PyObject *arg)
 {
@@ -1208,6 +1290,10 @@ static PyMethodDef Model_methods[] = {
     {"tokenize_prompt", Model_tokenize_prompt, METH_O,
      "tokenize_prompt(prompt) -> list[int]: the tokens generate() would use for a prompt "
      "(a str, or a sequence of token ids and (text, special) pairs)."},
+    {"control_tokens", Model_control_tokens, METH_NOARGS,
+     "control_tokens() -> list[(id, text)]: the vocabulary entries with the CONTROL attribute."},
+    {"detokenize", Model_detokenize, METH_O,
+     "detokenize(ids) -> str: the text of token ids, control tokens written out."},
     {"metadata", Model_metadata, METH_O,
      "metadata(key) -> str | None: a GGUF metadata value as a string."},
     {"__enter__", Model_enter, METH_NOARGS, NULL},
