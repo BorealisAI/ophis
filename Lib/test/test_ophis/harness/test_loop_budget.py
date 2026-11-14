@@ -39,7 +39,7 @@ def _tool_messages(messages):
 
 
 class CountingModel(WindowedModel):
-    """A model that counts its own tokens (as a real llama-cpp adapter does).
+    """A model that counts its own tokens (as the real model adapter does).
     Everything is one token here, so nothing can ever exceed the budget."""
 
     def count_tokens(self, s):

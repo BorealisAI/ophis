@@ -1,6 +1,6 @@
 # Optional third-party packages ophis imports lazily. Not needed to import ophis.
-llama-cpp-python>=0.3
-huggingface-hub>=0.24
+# The model engine and the prompt format are part of the fork itself; there is
+# no model package to install.
 mcp>=2
 # needed only for the lab tests in the examples repository, not for test_ophis
 pytest>=8
