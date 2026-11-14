@@ -1,48 +1,41 @@
-"""Entry points on stock Python: breakpoint() parks the caller; the failure
-handler's gating rules (would-be-caught, no client) without the fork."""
+"""Entry points on stock Python: breakpoint() parks the caller through the
+channel; the failure handler's gating rules; what happens when nobody listens."""
+import io
 import sys
 import threading
 import time
 
 from ophis.resolve import FailureContext, Resolve
-from ophis.workbench import entry, session as S
+from ophis.workbench import channel, entry, session as S
 
 from test.test_ophis.support import OphisTestCase
+from test.test_ophis.workbench._client import Tool, ToolThread
 
 
 class EntryTests(OphisTestCase):
     def setUp(self):
         super().setUp()
-        # A real breakpoint() call in this file routes through
-        # entry.breakpointhook(), which -- once ophis.workbench.server has been
-        # imported anywhere in the process (Task 5's entry._ensure_server wiring)
-        # -- would auto-start the REAL workbench server (and, on the fork, its
-        # resolve hook) as a side effect of a Task-4 test that knows nothing
-        # about it. Neutralize that for the duration of each test so this file
-        # tests the breakpoint hook alone, and chdir to an empty tmp_path as a
-        # second line of defense (nothing should write there, but if it did, it
-        # would not be the repo root).
         self.chdir(self.tmp_path)
+        self.sock = self.tmp_path / "wb.sock"
+        self.setenv("OPHIS_WORKBENCH_SOCKET", str(self.sock))
+        self.delenv("OPHIS_WORKBENCH_WAIT", raising=False)
+        self.delenv("OPHIS_WORKBENCH_TIMEOUT", raising=False)
         S.close_current()
         old_hook = sys.breakpointhook
-        old_ensure_server = entry._ensure_server
-        entry._ensure_server = None
 
         def teardown():
-            # Stop before restoring sys.breakpointhook so that IF a server did get
-            # started, its stop() sees sys.breakpointhook is still entry.breakpointhook
-            # and its uninstall_breakpointhook() call actually fires, instead of
-            # being a no-op because we already clobbered the hook ourselves first.
-            from ophis.workbench import server as _W
-            _W.stop()
-            entry._ensure_server = old_ensure_server
             sys.breakpointhook = old_hook
             S.close_current()
-
         self.addCleanup(teardown)
+
+    def _tool(self):
+        tool = Tool(self.sock)
+        self.addCleanup(tool.close)
+        return tool
 
     def test_breakpoint_parks_the_caller_until_continue(self):
         entry.install_breakpointhook()
+        tool = self._tool()
         box, ready = {}, threading.Event()
 
         def work():
@@ -51,15 +44,17 @@ class EntryTests(OphisTestCase):
             breakpoint()
             box["after"] = total * 2
 
-        t = threading.Thread(target=work, daemon=True); t.start(); self.assertTrue(ready.wait(5))
-        deadline = __import__("time").time() + 5
-        while S.current() is None and __import__("time").time() < deadline:
-            __import__("time").sleep(0.01)
-        sess = S.current()
-        self.assertEqual(sess.kind, "breakpoint")
-        self.assertTrue(sess.status()["frame"]["qualname"].endswith("work"))
-        self.assertEqual(sess.locals(0)["total"], "5")
-        sess.finish("continue"); t.join(5)
+        def script(conn):
+            self.assertEqual(conn.hello["kind"], "breakpoint")
+            self.assertTrue(conn.hello["qualname"].endswith("work"))
+            self.assertEqual(conn.result("locals", frame_index=0)["total"], "5")
+            return conn.result("finish", action="continue")
+
+        tt = ToolThread(tool, script)
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        self.assertEqual(tt.join(), {"ok": True, "action": "continue"})
+        t.join(5)
         self.assertEqual(box["after"], 10)
 
     def test_uninstall_restores_the_previous_hook(self):
@@ -72,43 +67,47 @@ class EntryTests(OphisTestCase):
     def _ctx(self, frame=None):
         return FailureContext(op="subscript", frame=frame or sys._getframe(0), operands=({}, "k"), exception=KeyError("k"))
 
-    def test_handler_declines_when_no_client_is_connected(self):
-        h = entry.make_handler(connected=lambda: False, timeout=1)
+    def test_handler_declines_at_once_when_nobody_listens(self):
+        h = entry.make_handler(timeout=30, boundary=sys._getframe(0))
+        start = time.monotonic()
         self.assertIsNone(h(self._ctx()))
+        self.assertLess(time.monotonic() - start, 2)
         self.assertIsNone(S.current())
 
-    def test_handler_waits_when_wait_policy_is_always_and_times_out_to_decline(self):
-        h = entry.make_handler(connected=lambda: False, wait="always", timeout=0.2, boundary=sys._getframe(0))
+    def test_wait_always_keeps_looking_until_the_deadline_then_declines(self):
+        h = entry.make_handler(wait="always", timeout=0.6, boundary=sys._getframe(0))
+        start = time.monotonic()
         self.assertIsNone(h(self._ctx()))
+        self.assertGreaterEqual(time.monotonic() - start, 0.55)
+        self.assertIsNone(S.current())
 
-    def _finish_when_parked(self, action, value=None, timeout=5):
-        """Release the session the MAIN thread is about to park in, from a helper
-        thread (the main thread is the one blocked, so it cannot release itself)."""
-        def run():
-            deadline = time.time() + timeout
-            while S.current() is None and time.time() < deadline:
-                time.sleep(0.01)
-            sess = S.current()
-            assert sess is not None
-            assert sess.kind == "failure" and sess.status()["failure"]["op"] == "subscript"
-            sess.finish(action, value)
-        t = threading.Thread(target=run, daemon=True); t.start(); return t
+    def test_wait_policy_is_read_from_env_per_call(self):
+        h = entry.make_handler(timeout=0.5, boundary=sys._getframe(0))
+        start = time.monotonic()
+        self.assertIsNone(h(self._ctx()))
+        self.assertLess(time.monotonic() - start, 0.4)
+        self.setenv("OPHIS_WORKBENCH_WAIT", "always")
+        start = time.monotonic()
+        self.assertIsNone(h(self._ctx()))
+        self.assertGreaterEqual(time.monotonic() - start, 0.45)
 
     def test_handler_parks_and_returns_the_resolved_value(self):
         code = "CA"
-        h = entry.make_handler(connected=lambda: True, timeout=30, boundary=sys._getframe(0))
-        t = self._finish_when_parked("resolve", "code + '!'")
+        tool = self._tool()
+        tt = ToolThread(tool, lambda c: (self.assertEqual(c.hello["kind"], "failure"),
+                                         c.result("finish", action="resolve", value="code + '!'"))[1])
+        h = entry.make_handler(timeout=30, boundary=sys._getframe(0))
         out = h(self._ctx(sys._getframe(0)))
-        t.join(5)
+        tt.join()
         self.assertIsInstance(out, Resolve)
         self.assertEqual(out.value, "CA!")
 
     def test_handler_declines_a_failure_off_the_main_thread(self):
-        """The resolve hook is process-wide and fires on every thread. Parking a
-        thread the workbench itself runs on (uvicorn's event loop, the MCP SDK's
-        tool workers) wedges the workbench: the client's next request is never
-        answered, so nobody can release the park. Only the main thread parks."""
-        h = entry.make_handler(connected=lambda: True, wait="always", timeout=30, boundary=sys._getframe(0))
+        """The resolve hook is process-wide and fires on every thread. Only the
+        main thread parks; a failure on any other thread is declined, even when
+        a tool is listening."""
+        tool = self._tool()
+        h = entry.make_handler(wait="always", timeout=30, boundary=sys._getframe(0))
         box = {}
 
         def off_main():
@@ -119,21 +118,117 @@ class EntryTests(OphisTestCase):
         self.assertIsNone(box["out"])
         self.assertIsNone(S.current())
 
-    def test_wait_policy_is_read_from_env_per_call(self):
-        self.delenv("OPHIS_WORKBENCH_WAIT", raising=False)
-        h = entry.make_handler(connected=lambda: False, timeout=0.2, boundary=sys._getframe(0))
-        self.assertIsNone(h(self._ctx()))
-        self.assertIsNone(S.current())
-
-        self.setenv("OPHIS_WORKBENCH_WAIT", "always")
-        start = time.monotonic()
-        self.assertIsNone(h(self._ctx()))
-        elapsed = time.monotonic() - start
-        self.assertGreaterEqual(elapsed, 0.2)
-        self.assertIsNone(S.current())
-
     def test_failure_timeout_reads_env(self):
-        self.delenv("OPHIS_WORKBENCH_TIMEOUT", raising=False)
         self.assertEqual(entry.failure_timeout(), 300.0)
         self.setenv("OPHIS_WORKBENCH_TIMEOUT", "12.5")
         self.assertEqual(entry.failure_timeout(), 12.5)
+
+    def test_breakpoint_without_a_tool_and_without_a_terminal_prints_one_line_and_continues(self):
+        entry.install_breakpointhook()
+        self.setattr(sys, "stdin", io.StringIO(""))
+        err = io.StringIO()
+        self.setattr(sys, "stderr", err)
+        breakpoint()
+        self.assertIn("no tool is listening", err.getvalue())
+        self.assertEqual(err.getvalue().count("\n"), 1)
+
+    def test_breakpoint_without_a_tool_on_a_terminal_falls_back_to_pdb(self):
+        entry.install_breakpointhook()
+
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        calls = []
+        import pdb
+
+        class FakePdb:
+            def set_trace(self, frame):
+                calls.append(frame.f_code.co_name)
+
+        self.setattr(sys, "stdin", Terminal(""))
+        self.setattr(pdb, "Pdb", FakePdb)
+        breakpoint()
+        self.assertEqual(calls, ["test_breakpoint_without_a_tool_on_a_terminal_falls_back_to_pdb"])
+
+    def test_breakpoint_wait_always_parks_when_a_tool_appears_later(self):
+        self.setenv("OPHIS_WORKBENCH_WAIT", "always")
+        entry.install_breakpointhook()
+        box = {}
+
+        def work():
+            breakpoint()
+            box["done"] = True
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        time.sleep(0.6)
+        self.assertNotIn("done", box)
+        tool = self._tool()
+        conn = tool.accept()
+        self.assertEqual(conn.hello["kind"], "breakpoint")
+        conn.result("finish", action="continue")
+        t.join(5)
+        conn.close()
+        self.assertTrue(box["done"])
+
+    def test_the_tool_vanishing_continues_a_breakpoint(self):
+        entry.install_breakpointhook()
+        tool = self._tool()
+        box = {}
+
+        def work():
+            breakpoint()
+            box["done"] = True
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        conn = tool.accept()
+        conn.close()
+        t.join(5)
+        self.assertTrue(box.get("done"))
+        self.assertIsNone(S.current())
+
+    def test_the_tool_vanishing_declines_a_failure(self):
+        tool = self._tool()
+        tt = ToolThread(tool, lambda c: None)       # accept, say nothing, hang up
+        h = entry.make_handler(timeout=30, boundary=sys._getframe(0))
+        start = time.monotonic()
+        self.assertIsNone(h(self._ctx(sys._getframe(0))))
+        self.assertLess(time.monotonic() - start, 5)
+        tt.join()
+
+    def test_a_failure_session_times_out_to_decline_and_the_socket_closes(self):
+        tool = self._tool()
+        seen = {}
+
+        def script(conn):
+            seen["closed"] = conn.closed(timeout=5)   # never answers, never finishes
+
+        tt = ToolThread(tool, script)
+        h = entry.make_handler(timeout=0.5, boundary=sys._getframe(0))
+        start = time.monotonic()
+        self.assertIsNone(h(self._ctx(sys._getframe(0))))
+        self.assertGreaterEqual(time.monotonic() - start, 0.45)
+        tt.join()
+        self.assertTrue(seen["closed"])
+
+    def test_a_breakpoint_inside_an_operation_returns_at_once(self):
+        entry.install_breakpointhook()
+        tool = self._tool()
+        err = io.StringIO()
+
+        def work():
+            breakpoint()
+
+        def script(conn):
+            reply = conn.call("evaluate", frame_index=0, expr="__import__('builtins').breakpoint() or 'passed'")
+            conn.result("finish", action="continue")
+            return reply
+
+        tt = ToolThread(tool, script)
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        reply = tt.join()
+        t.join(5)
+        self.assertEqual(reply["result"], {"ok": True, "value": "'passed'"})

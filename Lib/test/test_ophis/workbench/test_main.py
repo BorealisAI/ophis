@@ -1,162 +1,71 @@
-"""python -m ophis.workbench: connect prints the claude command, status reports, run launches a script with the server up."""
-import json
+"""python -m ophis.workbench run, and what `import ophis` does with and without the flag."""
 import os
 import subprocess
 import sys
-import time
 
-from test.support.import_helper import import_module
 from test.test_ophis.support import OphisTestCase
-
-import_module("mcp")
-
-IDLE_APP = ("import ophis.workbench.server as W\n"
-            "W.serve(breakpoint_hook=False, failures=False)\n"
-            "import sys\n"
-            "sys.stdin.readline()\n")
-
-
-def _spawn_idle_server(tmp_path, timeout=30):
-    """Start a bare workbench server (no fork, no hooks) in its own process
-    and return (process, discovery info) once it is reachable -- the same
-    subprocess-hosted-server pattern as tests/workbench/test_cross_process.py."""
-    (tmp_path / "app.py").write_text(IDLE_APP)
-    env = {**os.environ}
-    proc = subprocess.Popen([sys.executable, "app.py"], cwd=tmp_path, env=env, text=True,
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    discovery = tmp_path / ".ophis" / "workbench.json"
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            out, err = proc.communicate()
-            raise AssertionError(f"app exited early ({proc.returncode})\nstdout:\n{out}\nstderr:\n{err}")
-        try:
-            return proc, json.loads(discovery.read_text())
-        except (OSError, ValueError):
-            time.sleep(0.05)
-    proc.kill()
-    raise AssertionError("the app never wrote .ophis/workbench.json")
-
-
-def _kill(proc):
-    if proc.poll() is None:
-        proc.kill()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:  # pragma: no cover - defensive
-            pass
 
 
 class MainTests(OphisTestCase):
+    def _env(self, **extra):
+        env = {**os.environ, **extra}
+        for name in ("OPHIS_WORKBENCH", "OPHIS_DISABLE_WORKBENCH", "OPHIS_WORKBENCH_SOCKET"):
+            if name not in extra:
+                env.pop(name, None)
+        return env
 
-    def test_connect_without_a_server_says_so(self):
-        tmp_path = self.tmp_path
-        r = subprocess.run([sys.executable, "-m", "ophis.workbench", "connect"], cwd=tmp_path,
-                           capture_output=True, text=True, env={**os.environ})
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("no workbench", (r.stdout + r.stderr).lower())
+    def _python(self, *args, env=None, cwd=None, timeout=60):
+        return subprocess.run([sys.executable, *args], cwd=cwd or self.tmp_path, capture_output=True, text=True,
+                              env=env if env is not None else self._env(), timeout=timeout, stdin=subprocess.DEVNULL)
 
-    def test_connect_prints_the_command_from_discovery(self):
-        tmp_path = self.tmp_path
-        (tmp_path / ".ophis").mkdir()
-        (tmp_path / ".ophis" / "workbench.json").write_text(json.dumps(
-            {"url": "http://127.0.0.1:5555/mcp", "token": "tok", "pid": 1, "started": 0}))
-        r = subprocess.run([sys.executable, "-m", "ophis.workbench", "connect"], cwd=tmp_path,
-                           capture_output=True, text=True, env={**os.environ})
-        self.assertEqual(r.returncode, 0)
-        self.assertIn("claude mcp add --transport http ophis-workbench http://127.0.0.1:5555/mcp", r.stdout)
-        self.assertIn("Bearer tok", r.stdout)
+    def test_a_bare_invocation_prints_usage(self):
+        r = self._python("-m", "ophis.workbench")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("run script.py", r.stderr)
 
-    def test_status_reports_serving_and_nothing_parked_against_a_live_server(self):
-        tmp_path = self.tmp_path
-        proc, info = _spawn_idle_server(tmp_path)
-        try:
-            r = subprocess.run([sys.executable, "-m", "ophis.workbench", "status"], cwd=tmp_path,
-                               capture_output=True, text=True, env={**os.environ},
-                               timeout=30)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn(f"serving: {info['url']} (pid {info['pid']})", r.stdout)
-            self.assertIn("parked: nothing", r.stdout)
-        finally:
-            _kill(proc)
+    def test_the_old_subcommands_are_gone(self):
+        for cmd in ("connect", "status"):
+            r = self._python("-m", "ophis.workbench", cmd)
+            self.assertEqual(r.returncode, 2, cmd)
 
-    def test_status_reports_a_stale_pid_as_an_error(self):
-        tmp_path = self.tmp_path
-        (tmp_path / ".ophis").mkdir()
-        (tmp_path / ".ophis" / "workbench.json").write_text(json.dumps(
-            {"url": "http://127.0.0.1:5555/mcp", "token": "tok", "pid": 999999, "started": 0}))
-        r = subprocess.run([sys.executable, "-m", "ophis.workbench", "status"], cwd=tmp_path,
-                           capture_output=True, text=True, env={**os.environ})
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("stale discovery file: process 999999 is gone", r.stdout + r.stderr)
-
-    def test_run_starts_the_server_and_runs_the_script(self):
-        tmp_path = self.tmp_path
-        script = tmp_path / "app.py"
-        script.write_text("import json, pathlib, sys\n"
-                          "info = json.loads(pathlib.Path('.ophis/workbench.json').read_text())\n"
-                          "print('SERVING', info['url'].startswith('http://127.0.0.1:'), sys.argv[1:])\n")
-        r = subprocess.run([sys.executable, "-m", "ophis.workbench", "run", str(script), "a", "b"], cwd=tmp_path,
-                           capture_output=True, text=True, env={**os.environ}, timeout=60)
+    def test_run_installs_the_hooks_and_runs_the_script(self):
+        script = self.tmp_path / "app.py"
+        script.write_text("import sys\n"
+                          "print('HOOK', sys.breakpointhook.__module__, sys.argv[1:])\n")
+        r = self._python("-m", "ophis.workbench", "run", str(script), "a", "b")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("SERVING True ['a', 'b']", r.stdout)
+        self.assertIn("HOOK ophis.workbench.entry ['a', 'b']", r.stdout)
 
-    def test_run_still_runs_the_script_when_serve_raises(self):
-        tmp_path = self.tmp_path
-        # spec Sec8: a server that fails to start (e.g. an explicitly taken
-        # OPHIS_WORKBENCH_PORT) logs and does nothing -- `run` must still run the
-        # script rather than crashing before it gets the chance to.
-        import socket
-        held = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        held.bind(("127.0.0.1", 0))
-        held.listen(1)
-        taken_port = held.getsockname()[1]
-        try:
-            script = tmp_path / "app.py"
-            script.write_text("print('SCRIPT RAN')\n")
-            env = {**os.environ, "OPHIS_WORKBENCH_PORT": str(taken_port)}
-            r = subprocess.run([sys.executable, "-m", "ophis.workbench", "run", str(script)], cwd=tmp_path,
-                               capture_output=True, text=True, env=env, timeout=60)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("SCRIPT RAN", r.stdout)
-            self.assertNotEqual(r.stderr.strip(), "", "a diagnostic line is expected on stderr")
-        finally:
-            held.close()
-
-    def test_importing_ophis_without_the_flag_never_imports_the_workbench(self):
-        tmp_path = self.tmp_path
-        env = {**os.environ}
-        env.pop("OPHIS_WORKBENCH", None)
-        r = subprocess.run([sys.executable, "-c", "import ophis, sys; print('ophis.workbench' in sys.modules)"],
-                           cwd=tmp_path, capture_output=True, text=True, env=env, timeout=30)
+    def test_run_fixes_the_socket_path_before_the_script_changes_directory(self):
+        script = self.tmp_path / "app.py"
+        script.write_text("import os, ophis.workbench.channel as c\n"
+                          "os.chdir('/')\n"
+                          "print('PATH', c.socket_path())\n")
+        r = self._python("-m", "ophis.workbench", "run", str(script))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "False")
+        self.assertIn(f"PATH {self.tmp_path / '.ophis' / 'workbench.sock'}", r.stdout)
 
     def test_run_puts_the_scripts_directory_first_on_sys_path(self):
-        tmp_path = self.tmp_path
-        # runpy.run_path() (unlike `python script.py`) does not put the script's
-        # own directory on sys.path, so a sibling import fails unless `run`
-        # inserts it itself -- and it must do so even when invoked from a
-        # different cwd, since that is the whole point of the fix.
-        script_dir = tmp_path / "proj"
+        script_dir = self.tmp_path / "proj"
         script_dir.mkdir()
         (script_dir / "helper.py").write_text("VALUE = 7\n")
         (script_dir / "app.py").write_text("import helper\nprint('HELPER', helper.VALUE)\n")
-        other_cwd = tmp_path / "elsewhere"
+        other_cwd = self.tmp_path / "elsewhere"
         other_cwd.mkdir()
-        r = subprocess.run([sys.executable, "-m", "ophis.workbench", "run", str(script_dir / "app.py")],
-                           cwd=other_cwd, capture_output=True, text=True,
-                           env={**os.environ}, timeout=60)
+        r = self._python("-m", "ophis.workbench", "run", str(script_dir / "app.py"), cwd=other_cwd)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("HELPER 7", r.stdout)
 
-    def test_importing_ophis_with_the_flag_serves_and_writes_discovery(self):
-        tmp_path = self.tmp_path
-        env = {**os.environ, "OPHIS_WORKBENCH": "1"}
-        r = subprocess.run([sys.executable, "-c",
-                           "import ophis, pathlib\n"
-                           "print((pathlib.Path('.ophis') / 'workbench.json').exists())\n"
-                           "ophis.workbench.stop()\n"],
-                           cwd=tmp_path, capture_output=True, text=True, env=env, timeout=30)
+    def test_importing_ophis_without_the_flag_never_imports_the_workbench(self):
+        r = self._python("-c", "import ophis, sys; print('ophis.workbench' in sys.modules)")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("True", r.stdout.splitlines())
+        self.assertEqual(r.stdout.strip(), "False")
+
+    def test_importing_ophis_with_the_flag_installs_the_hooks_and_starts_nothing(self):
+        r = self._python("-c",
+                         "import ophis, sys, threading, os\n"
+                         "print(sys.breakpointhook.__module__, threading.active_count(), os.listdir('.'))\n",
+                         env=self._env(OPHIS_WORKBENCH="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith("ophis.workbench.entry 1 "), r.stdout)
+        self.assertNotIn(".ophis", r.stdout)       # no directory, no discovery file, no socket

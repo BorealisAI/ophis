@@ -2,8 +2,6 @@
 resolve hook; resolve continues the program, decline raises, caught failures
 never park, and chain() falls through to a model handler."""
 import sys
-import threading
-import time
 import unittest
 
 from ophis.harness.apps.live_heal import make_handler as model_handler
@@ -12,23 +10,9 @@ from ophis.resolve import chain, using
 from ophis.workbench import entry, session as S
 
 from test.test_ophis.support import OphisTestCase
+from test.test_ophis.workbench._client import Tool, ToolThread
 
 needs_fork = unittest.skipIf(not hasattr(sys, "_ophis_set_resolve_hook"), "requires the Ophis fork")
-
-
-def _wait_for_session(timeout=5):
-    deadline = time.time() + timeout
-    while S.current() is None and time.time() < deadline:
-        time.sleep(0.005)
-    return S.current()
-
-
-def _finish_later(action, value=None):
-    def run():
-        sess = _wait_for_session()
-        assert sess is not None
-        sess.finish(action, value)
-    t = threading.Thread(target=run, daemon=True); t.start(); return t
 
 
 class EntryForkTests(OphisTestCase):
@@ -36,26 +20,38 @@ class EntryForkTests(OphisTestCase):
         super().setUp()
         S.close_current()
         self.addCleanup(S.close_current)
+        sock = self.tmp_path / "wb.sock"
+        self.setenv("OPHIS_WORKBENCH_SOCKET", str(sock))
+        self.delenv("OPHIS_WORKBENCH_WAIT", raising=False)
+        self.tool = Tool(sock)
+        self.addCleanup(self.tool.close)
+
+    def _tool_finishes(self, action, value=None):
+        def script(conn):
+            self.assertEqual(conn.hello["kind"], "failure")
+            self.assertEqual(conn.result("status")["failure"]["op"], "subscript")
+            return conn.result("finish", action=action, value=value)
+        return ToolThread(self.tool, script)
 
     @needs_fork
     def test_uncaught_keyerror_parks_and_resolves(self):
         rates = {"US": 0.07}
-        t = _finish_later("resolve", "0.0")
-        with using(entry.make_handler(connected=lambda: True, timeout=10, boundary=sys._getframe(0))):
+        tt = self._tool_finishes("resolve", "0.0")
+        with using(entry.make_handler(timeout=10, boundary=sys._getframe(0))):
             self.assertEqual(rates["APAC"], 0.0)
-        t.join(5)
+        tt.join()
 
     @needs_fork
     def test_decline_raises_the_original(self):
-        t = _finish_later("decline")
-        with using(entry.make_handler(connected=lambda: True, timeout=10, boundary=sys._getframe(0))):
+        tt = self._tool_finishes("decline")
+        with using(entry.make_handler(timeout=10, boundary=sys._getframe(0))):
             with self.assertRaises(KeyError):
                 {}["missing"]
-        t.join(5)
+        tt.join()
 
     @needs_fork
     def test_a_caught_failure_never_parks(self):
-        with using(entry.make_handler(connected=lambda: True, timeout=10, boundary=sys._getframe(0))):
+        with using(entry.make_handler(timeout=10, boundary=sys._getframe(0))):
             try:
                 {}["missing"]
             except KeyError:
@@ -64,12 +60,20 @@ class EntryForkTests(OphisTestCase):
 
     @needs_fork
     def test_chain_falls_through_to_the_model_on_decline(self):
-        t = _finish_later("decline")
-        handler = chain(entry.make_handler(connected=lambda: True, timeout=10, boundary=sys._getframe(0)),
+        tt = self._tool_finishes("decline")
+        handler = chain(entry.make_handler(timeout=10, boundary=sys._getframe(0)),
                         model_handler(ScriptedModel([], chat_reply="0.5"), boundary=sys._getframe(0)))
         with using(handler):
             self.assertEqual({"US": 1.0}["APAC"], 0.5)
-        t.join(5)
+        tt.join()
+
+    @needs_fork
+    def test_a_failure_with_nobody_listening_is_declined_and_chain_reaches_the_model(self):
+        self.tool.close()
+        handler = chain(entry.make_handler(timeout=10, boundary=sys._getframe(0)),
+                        model_handler(ScriptedModel([], chat_reply="0.5"), boundary=sys._getframe(0)))
+        with using(handler):
+            self.assertEqual({"US": 1.0}["APAC"], 0.5)
 
     @needs_fork
     def test_hasattr_getattr_default_and_iteration_never_park(self):
@@ -95,8 +99,7 @@ class EntryForkTests(OphisTestCase):
         original = S.open_session
         S.open_session = fake_open
         try:
-            with using(entry.make_handler(connected=lambda: True, wait="always", timeout=1,
-                                          boundary=sys._getframe(0))):
+            with using(entry.make_handler(wait="always", timeout=1, boundary=sys._getframe(0))):
                 self.assertIs(hasattr(C(), "p"), False)
                 self.assertEqual(getattr(C(), "p", "dflt"), "dflt")
                 self.assertEqual(list(Seq()), [1, 2, 3])

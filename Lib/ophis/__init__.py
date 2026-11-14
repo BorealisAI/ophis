@@ -8,15 +8,17 @@ __version__ = "0.6.8"
 # OPHIS_SEALED. A no-op on stock Python.
 from ophis.substrate import volition as _volition  # noqa: E402,F401
 
-# OPHIS_WORKBENCH=1: start the workbench server at import (localhost, token,
-# discovery file). Off by default; a missing `mcp` extra logs one line and does
-# nothing, so the program runs normally.
+# OPHIS_WORKBENCH=1: install the workbench's breakpoint hook and failure handler
+# at import. Nothing listens and nothing starts: the process connects out to the
+# operator's tool only when it parks. Off by default; if the workbench cannot be
+# enabled (it was left out of the build, or it is disabled) one line is logged
+# and the program runs on.
 from ophis import runtime as _runtime  # noqa: E402
 
 if _runtime.flag("WORKBENCH"):
     try:
-        from ophis.workbench import serve as _wb_serve
-        _wb_serve()
-    except Exception as _e:   # pragma: no cover - depends on the optional extra
+        from ophis.workbench import enable as _wb_enable
+        _wb_enable()
+    except Exception as _e:   # pragma: no cover - depends on the build
         import sys as _sys
         print(f"ophis workbench: not started ({_e})", file=_sys.stderr)

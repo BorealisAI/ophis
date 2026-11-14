@@ -1,15 +1,15 @@
 """The parked session: what the workbench operates on.
 
 An entry point (breakpoint() or a would-be-uncaught failure) opens a Session
-over the live frames and parks its thread in wait(). Tool calls arrive from the
-server thread while that thread is blocked, so reading and evaluating in its
-frames is safe by construction: nothing else runs there. Only one session is
-open at a time; a second opener waits for the first to finish.
+over the live frames and parks its thread in wait(). Requests arrive from the
+channel's threads (channel.py) while that thread is blocked, so reading and
+evaluating in its frames is safe by construction: nothing else runs there. Only
+one session is open at a time; a second opener waits for the first to finish.
 
-Every tool is a plain method returning JSON-serializable data. The MCP layer
-(server.py) is a thin wrapper over these, so this module is tested without any
-network. `evaluate` and `finish(value=...)` execute code in the process: the
-bearer token and the loopback bind are the boundary, not this module.
+Every operation is a plain method returning JSON-serializable data. The channel
+is a thin wrapper over these, so this module is tested without any socket.
+`evaluate` and `finish(value=...)` execute code in the process: the file
+permissions of the channel's socket are the boundary, not this module.
 """
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ class Session:
         session that times out is declined so the original exception raises."""
         global _current
         with _cond:
-            deadline = None if self.timeout is None else time.monotonic() + self.timeout
+            deadline = self.deadline()
             while self.outcome is None:
                 remaining = None if deadline is None else deadline - time.monotonic()
                 if remaining is not None and remaining <= 0:
@@ -113,6 +113,30 @@ class Session:
                 _current = None
             _cond.notify_all()
             return self.outcome
+
+    def deadline(self) -> float | None:
+        """The monotonic time at which a failure session is declined: its
+        timeout counted from the moment the session opened (time spent finding
+        a listener counts). None for a session without a timeout."""
+        return None if self.timeout is None else self.opened + self.timeout
+
+    def abandon(self) -> None:
+        """Release the parked thread without anyone's say-so, as the channel
+        does when the tool goes away or never answers: a breakpoint continues,
+        a failure is declined. Does nothing to a session already finished."""
+        global _current
+        with _cond:
+            if self.outcome is None:
+                self.outcome = ("continue",) if self.kind == "breakpoint" else ("decline",)
+            if _current is self:
+                _current = None
+            _cond.notify_all()
+
+    def pause(self, seconds: float) -> None:
+        """Sleep up to `seconds`, waking early when the session is released."""
+        with _cond:
+            if self.outcome is None:
+                _cond.wait(seconds)
 
     # -- read-only tools -----------------------------------------------------
 
@@ -354,6 +378,7 @@ def open_session(kind: str, frames: list[FrameType], failure=None, timeout: floa
         while _current is not None and _current.outcome is None:
             _cond.wait(0.1)
         _current = sess
+        sess.opened = time.monotonic()    # the clock starts when the session opens, not when it queued
         _cond.notify_all()
     return sess
 
@@ -371,3 +396,12 @@ def close_current() -> None:
             sess.outcome = ("continue",) if sess.kind == "breakpoint" else ("decline",)
         _current = None
         _cond.notify_all()
+
+
+def reset_after_fork() -> None:
+    """Called in a forked child: the parent's session, and a lock another
+    thread of the parent may have held at the moment of the fork, are not the
+    child's. It starts unparked."""
+    global _cond, _current
+    _cond = threading.Condition()
+    _current = None
