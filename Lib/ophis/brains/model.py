@@ -27,7 +27,7 @@ class LocalModel:
 
         self._chat = GemmaChat(path, n_ctx)
         self.name = self._chat.name
-        self.context_window = n_ctx
+        self.context_window = self._chat.context_window   # what the engine allocated
 
     def chat(
         self,

@@ -17,6 +17,14 @@ _GEMMA_KV = re.compile(r'(\w+)\s*:\s*("(?:[^"\\]|\\.)*"|[^,}]+)')
 _GEMMA_CHANNEL = re.compile(r"<\|channel>.*?<channel\|>", re.DOTALL)  # Gemma reasoning markers
 
 
+class ReplyTruncated(RuntimeError):
+    """The model's reply was cut off (token limit or full context) inside a
+    tool call or reasoning block, so it cannot be acted on.  The agent loop
+    does not catch model errors: raised from `step`, this ends the run as a
+    failed step, which is what a half-written call deserves -- running it, or
+    handing its raw text on as the final answer, would be worse."""
+
+
 @dataclass
 class ToolCall:
     name: str
@@ -40,7 +48,8 @@ def _to_chat_messages(messages: list[dict]) -> list[dict]:
     messages -- assistant turns carry REAL `tool_calls`, results are `tool`
     role -- the shape Gemma's prompt format expects, so the model sees its OWN
     prior calls and can track progress. Without this, prior calls arrive as
-    plain assistant text and x"""
+    plain assistant text and a structured-tool model loops (the Gemma finding).
+    Paired by call index (the loop is strictly one tool per turn)."""
     out: list[dict] = []
     n = 0
     last_id = None
@@ -97,7 +106,7 @@ class GemmaModel:
 
         self._chat = GemmaChat(model_path or default_model_path(), n_ctx)
         self.name = self._chat.name
-        self.context_window = n_ctx   # the loop sizes its transcript budget from this
+        self.context_window = self._chat.context_window   # what the engine allocated; the loop sizes its budget from this
         self.count_tokens = self._chat.count_tokens
 
     def chat(self, messages: list[dict], max_tokens: int = 1024, temperature: float = 0.4) -> str:
@@ -136,6 +145,21 @@ class GemmaModel:
 
     def step(self, messages: list[dict], tool_specs: list[dict]) -> ModelStep:
         tools = [{"type": "function", "function": s} for s in tool_specs]
-        text = self._chat.complete(_to_chat_messages(messages), tools=tools,
-                                   max_tokens=768, temperature=0.6)
-        return self._parse_text(text)
+        reply = self._chat.generate(_to_chat_messages(messages), tools=tools,
+                                    max_tokens=768, temperature=0.6)
+        self._check_not_truncated(reply.text, reply.stop_reason)
+        return self._parse_text(reply.text)
+
+    @staticmethod
+    def _check_not_truncated(text: str, stop_reason: str) -> None:
+        """Raise ReplyTruncated if the reply hit the token or context limit
+        with a tool call or reasoning block still open. Complete replies, and
+        truncated plain text, pass through unchanged."""
+        if stop_reason not in ("length", "context"):
+            return
+        for open_tag, close_tag, what in (("<|tool_call>", "<tool_call|>", "tool call"),
+                                          ("<|channel>", "<channel|>", "reasoning block")):
+            if text.rfind(open_tag) > text.rfind(close_tag):
+                raise ReplyTruncated(
+                    f"the reply was cut off ({stop_reason} limit) inside a {what}: "
+                    f"{text[-80:]!r}")

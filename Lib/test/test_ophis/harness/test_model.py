@@ -1,5 +1,5 @@
 from ophis.harness.model import (
-    ToolCall, FinalAnswer, ScriptedModel, GemmaModel, _to_chat_messages,
+    ToolCall, FinalAnswer, ScriptedModel, GemmaModel, ReplyTruncated, _to_chat_messages,
 )
 
 from test.test_ophis.support import OphisTestCase, requires_models
@@ -36,6 +36,37 @@ class ModelTests(OphisTestCase):
     def test_gemma_parse_string_arg_with_quote_token(self):
         text = '<|tool_call>call:get_source{qualname:<|"|>m.f<|"|>}<tool_call|>'
         self.assertEqual(GemmaModel._parse_text(text), ToolCall("get_source", {"qualname": "m.f"}))
+
+    def test_a_reply_cut_inside_a_tool_call_is_an_error(self):
+        check = GemmaModel._check_not_truncated
+        for reason in ("length", "context"):
+            with self.subTest(reason), self.assertRaisesRegex(ReplyTruncated, "tool call"):
+                check("<|tool_call>call:get_source{qualname:<|\"|>m.", reason)
+        with self.assertRaisesRegex(ReplyTruncated, "reasoning block"):
+            check("<|channel>thought\nI should", "length")
+        with self.assertRaises(ReplyTruncated):    # an earlier, closed call does not excuse a later open one
+            check("<|tool_call>call:a{}<tool_call|><|tool_call>call:b{", "length")
+
+    def test_complete_and_plain_replies_are_untouched_by_the_truncation_check(self):
+        check = GemmaModel._check_not_truncated
+        check("<|tool_call>call:a{}<tool_call|>", "length")          # closed, even at the limit
+        check("<|tool_call>call:a{x:1", "eos")                       # not truncated: parsed as before
+        check("<|tool_call>call:a{x:1", "stop")
+        check("a long answer that was cut off in the middle of", "length")   # plain text
+        check("<|channel>thought\nx<channel|>answer", "context")
+        self.assertEqual(GemmaModel._parse_text("<|tool_call>call:a{x:1}<tool_call|>"),
+                         ToolCall("a", {"x": 1}))
+
+    def test_a_truncated_step_reaches_the_loop_as_a_failed_run(self):
+        from types import SimpleNamespace
+        from ophis.harness.loop import run
+        from ophis.harness.tools import ToolRegistry
+
+        model = GemmaModel.__new__(GemmaModel)      # no weights: stub the engine call
+        model._chat = SimpleNamespace(generate=lambda *a, **k: SimpleNamespace(
+            text="<|tool_call>call:walk_stack{", stop_reason="length"))
+        with self.assertRaises(ReplyTruncated):
+            run("goal", ToolRegistry(), model)
 
     def test_gemma_parse_plain_text_is_a_final_answer(self):
         self.assertEqual(
