@@ -148,6 +148,8 @@ def would_be_caught(frame, *, boundary=None, boundary_offset=None) -> bool:
 # default (StopIteration).
 PROTOCOL_EXCEPTIONS = (AttributeError, LookupError, StopIteration)
 
+_CO_OPTIMIZED = 0x0001   # inspect.CO_OPTIMIZED: set on function bodies only
+
 
 def caught_by_c_caller(frame, exception, *, boundary=None) -> bool:
     """True if a C caller sits between any frame on the chain (from `frame` up
@@ -156,8 +158,9 @@ def caught_by_c_caller(frame, exception, *, boundary=None) -> bool:
     may be using as a protocol signal (PROTOCOL_EXCEPTIONS). Such a catcher is
     invisible to the exception tables `would_be_caught` reads, so a resolve
     handler must decline rather than guess. The whole chain is probed because a
-    protocol method may delegate to a helper before failing. False on stock
-    Python (no fork function) and for other exception types."""
+    protocol method may delegate to a helper before failing. Module and class
+    bodies on the chain are not counted (see below). False on stock Python (no
+    fork function) and for other exception types."""
     probe = getattr(sys, "_ophis_frame_entered_from_c", None)
     if probe is None or not isinstance(exception, PROTOCOL_EXCEPTIONS):
         return False
@@ -165,6 +168,15 @@ def caught_by_c_caller(frame, exception, *, boundary=None) -> bool:
     if frames is None:
         frames = chain_to(frame, None)
     for f in frames:
+        # Only a function body can be a protocol method. A module body or a
+        # class body is also entered from C (exec(), runpy under `python -m`,
+        # __build_class__), but none of those callers swallows an exception as
+        # a protocol signal, and counting them would make every failure in a
+        # program run with `python -m` look C-caught, since its whole call
+        # chain sits under the `__main__` module frame.
+        flags = getattr(getattr(f, "f_code", None), "co_flags", _CO_OPTIMIZED)
+        if not flags & _CO_OPTIMIZED:
+            continue
         try:
             if probe(f):
                 return True
