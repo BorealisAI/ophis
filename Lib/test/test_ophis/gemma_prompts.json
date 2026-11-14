@@ -1,0 +1,1160 @@
+{
+ "cases": [
+  {
+   "name": "chat_user_only",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Reply with exactly one word: pong"
+    }
+   ],
+   "prompt": "<bos><|turn>user\nReply with exactly one word: pong<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_system_user_repair",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Ophis, a repair brain embedded inside a live Python process.\nA function in the running application raised an exception. Rewrite the COMPLETE function\nso its intended behavior (described by its docstring) succeeds. Keep the same function\nname and signature. Do not invent imports or dependencies. Reply with ONLY one fenced\npython code block containing the full corrected function definition."
+    },
+    {
+     "role": "user",
+     "content": "def f(x):\n    \"\"\"Return x doubled.\"\"\"\n    return x * y\n\nraised NameError: name 'y' is not defined\n"
+    }
+   ],
+   "prompt": "<bos><|turn>system\nYou are Ophis, a repair brain embedded inside a live Python process.\nA function in the running application raised an exception. Rewrite the COMPLETE function\nso its intended behavior (described by its docstring) succeeds. Keep the same function\nname and signature. Do not invent imports or dependencies. Reply with ONLY one fenced\npython code block containing the full corrected function definition.<turn|>\n<|turn>user\ndef f(x):\n    \"\"\"Return x doubled.\"\"\"\n    return x * y\n\nraised NameError: name 'y' is not defined<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_system_user_posit",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Ophis, filling in a value that a running Python program\nasked for but cannot compute itself. You are given the program's intent, the shapes\nof the objects in scope, and -- when stated -- the contract the value must satisfy.\n\nIf the value the intent asks for IS just text or a number, write it DIRECTLY as a\nliteral -- the finished words, the actual number. When the intent asks for prose, YOU\nare the writer: draw on the facts you were given, but compose the finished sentence\nyourself. Do NOT assemble text by interpolating object fields into an f-string\n(`f\"... {obj.field} ...\"`) -- that reads like a mail-merge, not writing. The shapes\nare there for when you must genuinely COMPUTE or CONSTRUCT something, not to be\nstitched into a sentence.\n\nReply with ONLY one fenced python code block, containing EITHER:\n  - a single Python expression whose result is the value -- a finished string literal\n    for prose (write the whole sentence yourself, however long the intent wants), a\n    number, or a lambda when the value itself is a function. These examples show only\n    the FORM, never content to copy: ```python\n\"the parcel was left on the porch, out of the rain\"\n``` or\n    ```python\n0.10\n```. For your answer, write for the actual intent, or\n  - a few statements -- assignments, a loop, a `def`, a `class`, whatever the task\n    genuinely needs -- ending by binding the final value to a variable named `result`,\n    e.g. ```python\ntotal = 0\nfor x in xs:\n    total += x\nresult = round(total / len(xs), 2)\n```\n\nUse the names in scope by name -- they are variables available to you, not parameters\nto declare -- and don't invent fields or methods not shown in the shapes. Don't\nimport anything, don't call eval/exec/open, and don't touch dunder attributes."
+    },
+    {
+     "role": "user",
+     "content": "Intent: a one-line apology for a late parcel\nShapes: {'order': {'id': 'int', 'name': 'str'}}\nContract: str  \n\n"
+    }
+   ],
+   "prompt": "<bos><|turn>system\nYou are Ophis, filling in a value that a running Python program\nasked for but cannot compute itself. You are given the program's intent, the shapes\nof the objects in scope, and -- when stated -- the contract the value must satisfy.\n\nIf the value the intent asks for IS just text or a number, write it DIRECTLY as a\nliteral -- the finished words, the actual number. When the intent asks for prose, YOU\nare the writer: draw on the facts you were given, but compose the finished sentence\nyourself. Do NOT assemble text by interpolating object fields into an f-string\n(`f\"... {obj.field} ...\"`) -- that reads like a mail-merge, not writing. The shapes\nare there for when you must genuinely COMPUTE or CONSTRUCT something, not to be\nstitched into a sentence.\n\nReply with ONLY one fenced python code block, containing EITHER:\n  - a single Python expression whose result is the value -- a finished string literal\n    for prose (write the whole sentence yourself, however long the intent wants), a\n    number, or a lambda when the value itself is a function. These examples show only\n    the FORM, never content to copy: ```python\n\"the parcel was left on the porch, out of the rain\"\n``` or\n    ```python\n0.10\n```. For your answer, write for the actual intent, or\n  - a few statements -- assignments, a loop, a `def`, a `class`, whatever the task\n    genuinely needs -- ending by binding the final value to a variable named `result`,\n    e.g. ```python\ntotal = 0\nfor x in xs:\n    total += x\nresult = round(total / len(xs), 2)\n```\n\nUse the names in scope by name -- they are variables available to you, not parameters\nto declare -- and don't invent fields or methods not shown in the shapes. Don't\nimport anything, don't call eval/exec/open, and don't touch dunder attributes.<turn|>\n<|turn>user\nIntent: a one-line apology for a late parcel\nShapes: {'order': {'id': 'int', 'name': 'str'}}\nContract: str<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_system_whitespace_unicode",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "\n  You are terse. é中😀 \n"
+    },
+    {
+     "role": "user",
+     "content": "  say <|turn>hi<turn|> and \"quotes\" and {braces}  "
+    }
+   ],
+   "prompt": "<bos><|turn>system\nYou are terse. é中😀<turn|>\n<|turn>user\nsay <|turn>hi<turn|> and \"quotes\" and {braces}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_multi_turn",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Ophis, the voice of a live Python process. Given runtime\nobservations, explain briefly and concretely what the process has been doing and\ndiagnose anything unusual. No speculation beyond the data."
+    },
+    {
+     "role": "user",
+     "content": "What happened?"
+    },
+    {
+     "role": "assistant",
+     "content": "  It restarted twice. "
+    },
+    {
+     "role": "user",
+     "content": "Why?"
+    }
+   ],
+   "prompt": "<bos><|turn>system\nYou are Ophis, the voice of a live Python process. Given runtime\nobservations, explain briefly and concretely what the process has been doing and\ndiagnose anything unusual. No speculation beyond the data.<turn|>\n<|turn>user\nWhat happened?<turn|>\n<|turn>model\nIt restarted twice.<turn|>\n<|turn>user\nWhy?<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_multi_turn_thinking_in_assistant",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "user",
+     "content": "Hi"
+    },
+    {
+     "role": "assistant",
+     "content": "<|channel>thought\nlet me think<channel|>Hello there"
+    },
+    {
+     "role": "user",
+     "content": "Again"
+    },
+    {
+     "role": "assistant",
+     "content": "<|channel>thought\nx<channel|>"
+    },
+    {
+     "role": "user",
+     "content": "ok"
+    }
+   ],
+   "prompt": "<bos><|turn>user\nHi<turn|>\n<|turn>model\nHello there<turn|>\n<|turn>user\nAgain<turn|>\n<|turn>model\n<turn|>\n<|turn>user\nok<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_no_system_assistant_last",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "user",
+     "content": "a"
+    },
+    {
+     "role": "assistant",
+     "content": "b"
+    }
+   ],
+   "prompt": "<bos><|turn>user\na<turn|>\n<|turn>model\nb<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_consecutive_assistants",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "user",
+     "content": "a"
+    },
+    {
+     "role": "assistant",
+     "content": "b"
+    },
+    {
+     "role": "assistant",
+     "content": "c"
+    },
+    {
+     "role": "user",
+     "content": "d"
+    }
+   ],
+   "prompt": "<bos><|turn>user\na<turn|>\n<|turn>model\nbc<turn|>\n<|turn>user\nd<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_system_only",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "system",
+     "content": "just a system message"
+    }
+   ],
+   "prompt": "<bos><|turn>system\njust a system message<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "chat_content_parts",
+   "kind": "chat",
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": " part one "
+      },
+      {
+       "type": "text",
+       "text": "two"
+      }
+     ]
+    }
+   ],
+   "prompt": "<bos><|turn>user\npart onetwo<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "step_first_turn_sensors",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "step_after_tool_call_empty_args",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "walk_stack",
+      "args": {}
+     }
+    },
+    {
+     "role": "tool",
+     "name": "walk_stack",
+     "ok": true,
+     "content": [
+      {
+       "qualname": "f",
+       "line": 3
+      },
+      {
+       "qualname": "g",
+       "line": 9
+      }
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:walk_stack{}<tool_call|><|tool_response>response:walk_stack{value:<|\"|>[{\"qualname\": \"f\", \"line\": 3}, {\"qualname\": \"g\", \"line\": 9}]<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_after_tool_call_int_arg_string_result",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "read_locals",
+      "args": {
+       "frame_index": 0
+      }
+     }
+    },
+    {
+     "role": "tool",
+     "name": "read_locals",
+     "ok": true,
+     "content": "{'x': 1, 'y': 'two'}"
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:read_locals{\"frame_index\": 0}<tool_call|><|tool_response>response:read_locals{value:<|\"|>{'x': 1, 'y': 'two'}<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_two_calls_multi_arg",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "walk_stack",
+      "args": {}
+     }
+    },
+    {
+     "role": "tool",
+     "name": "walk_stack",
+     "ok": true,
+     "content": [
+      {
+       "qualname": "f"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "run_check",
+      "args": {
+       "frame_index": 1,
+       "expr": "x.y['k'] + 1"
+      }
+     }
+    },
+    {
+     "role": "tool",
+     "name": "run_check",
+     "ok": true,
+     "content": "'3'"
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:walk_stack{}<tool_call|><|tool_response>response:walk_stack{value:<|\"|>[{\"qualname\": \"f\"}]<|\"|>}<tool_response|><|tool_call>call:run_check{\"frame_index\": 1, \"expr\": \"x.y['k'] + 1\"}<tool_call|><|tool_response>response:run_check{value:<|\"|>'3'<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_tool_error_result",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "get_source",
+      "args": {
+       "qualname": "nope"
+      }
+     }
+    },
+    {
+     "role": "tool",
+     "name": "get_source",
+     "ok": false,
+     "content": "KeyError: 'nope'"
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:get_source{\"qualname\": \"nope\"}<tool_call|><|tool_response>response:get_source{value:<|\"|>KeyError: 'nope'<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_tool_result_none_and_dict",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "walk_stack",
+      "args": {}
+     }
+    },
+    {
+     "role": "tool",
+     "name": "walk_stack",
+     "ok": true,
+     "content": null
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "get_source",
+      "args": {
+       "qualname": "m.f"
+      }
+     }
+    },
+    {
+     "role": "tool",
+     "name": "get_source",
+     "ok": true,
+     "content": {
+      "b": 2,
+      "a": [
+       1,
+       2,
+       null,
+       true
+      ],
+      "s": "q\"uote"
+     }
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:walk_stack{}<tool_call|><|tool_response>response:walk_stack{value:<|\"|>null<|\"|>}<tool_response|><|tool_call>call:get_source{\"qualname\": \"m.f\"}<tool_call|><|tool_response>response:get_source{value:<|\"|>{\"b\": 2, \"a\": [1, 2, null, true], \"s\": \"q\\\"uote\"}<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_assistant_text_then_tool",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "content": "thinking out loud"
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "walk_stack",
+      "args": {}
+     }
+    },
+    {
+     "role": "tool",
+     "name": "walk_stack",
+     "ok": true,
+     "content": "ok"
+    },
+    {
+     "role": "user",
+     "content": "continue"
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\nthinking out loud<|tool_call>call:walk_stack{}<tool_call|><|tool_response>response:walk_stack{value:<|\"|>ok<|\"|>}<tool_response|><turn|>\n<|turn>user\ncontinue<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "step_no_tools_forced_answer",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:"
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "walk_stack",
+      "args": {}
+     }
+    },
+    {
+     "role": "tool",
+     "name": "walk_stack",
+     "ok": true,
+     "content": "[]"
+    }
+   ],
+   "tools": [],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:<turn|>\n<|turn>model\n<|tool_call>call:walk_stack{}<tool_call|><|tool_response>response:walk_stack{value:<|\"|>[]<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_posit_tools_with_memory",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- list_names: List the names available in scope for this posit.\n- get_shape: Get the recorded shape (fields/signature) of a name in scope.\n- get_contract_source: Read the source (or description) of the contract the value must satisfy.\n\nRelevant memory:\n- note one\n- note two"
+    },
+    {
+     "role": "user",
+     "content": "go"
+    }
+   ],
+   "tools": [
+    {
+     "name": "list_names",
+     "description": "List the names available in scope for this posit.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "get_shape",
+     "description": "Get the recorded shape (fields/signature) of a name in scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "name"
+      ]
+     }
+    },
+    {
+     "name": "get_contract_source",
+     "description": "Read the source (or description) of the contract the value must satisfy.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- list_names: List the names available in scope for this posit.\n- get_shape: Get the recorded shape (fields/signature) of a name in scope.\n- get_contract_source: Read the source (or description) of the contract the value must satisfy.\n\nRelevant memory:\n- note one\n- note two<|tool>declaration:list_names{description:<|\"|>List the names available in scope for this posit.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_shape{description:<|\"|>Get the recorded shape (fields/signature) of a name in scope.<|\"|>,parameters:{properties:{name:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>name<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_contract_source{description:<|\"|>Read the source (or description) of the contract the value must satisfy.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>user\ngo<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "step_unicode_args_and_result",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope."
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "get_source",
+      "args": {
+       "qualname": "café.中"
+      }
+     }
+    },
+    {
+     "role": "tool",
+     "name": "get_source",
+     "ok": true,
+     "content": "déf f():\n    return '😀'\n"
+    }
+   ],
+   "tools": [
+    {
+     "name": "walk_stack",
+     "description": "List the frames leading to the point of interest, top first.",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    },
+    {
+     "name": "read_locals",
+     "description": "Read a frame's local variables (as reprs).",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "frame_index"
+      ]
+     }
+    },
+    {
+     "name": "get_source",
+     "description": "Get the source of a function/class by (partial) qualname.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "qualname": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "qualname"
+      ]
+     }
+    },
+    {
+     "name": "run_check",
+     "description": "Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "frame_index": {
+        "type": "integer"
+       },
+       "expr": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "frame_index",
+       "expr"
+      ]
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- walk_stack: List the frames leading to the point of interest, top first.\n- read_locals: Read a frame's local variables (as reprs).\n- get_source: Get the source of a function/class by (partial) qualname.\n- run_check: Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|tool>declaration:walk_stack{description:<|\"|>List the frames leading to the point of interest, top first.<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:read_locals{description:<|\"|>Read a frame's local variables (as reprs).<|\"|>,parameters:{properties:{frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:get_source{description:<|\"|>Get the source of a function/class by (partial) qualname.<|\"|>,parameters:{properties:{qualname:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>qualname<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:run_check{description:<|\"|>Evaluate a read-only expression (attributes, subscripts, operators; no function calls) against a frame's scope.<|\"|>,parameters:{properties:{expr:{type:<|\"|>STRING<|\"|>},frame_index:{type:<|\"|>INTEGER<|\"|>}},required:[<|\"|>frame_index<|\"|>,<|\"|>expr<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:get_source{\"qualname\": \"caf\\u00e9.\\u4e2d\"}<tool_call|><|tool_response>response:get_source{value:<|\"|>déf f():\n    return '😀'\n<|\"|>}<tool_response|>"
+  },
+  {
+   "name": "step_rich_schema_first_turn",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- search: Search \"items\" with filters.\nSecond line.\n- noop: does nothing"
+    }
+   ],
+   "tools": [
+    {
+     "name": "search",
+     "description": "Search \"items\" with filters.\nSecond line.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "Zeta": {
+        "type": "string",
+        "description": "a zeta",
+        "enum": [
+         "a",
+         "b"
+        ]
+       },
+       "alpha": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "many"
+       },
+       "beta": {
+        "type": "object",
+        "properties": {
+         "x": {
+          "type": "integer"
+         },
+         "Y": {
+          "type": "boolean",
+          "nullable": true
+         }
+        },
+        "required": [
+         "x"
+        ]
+       },
+       "gamma": {
+        "type": "number",
+        "nullable": true
+       },
+       "delta": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "k": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "k"
+         ]
+        }
+       }
+      },
+      "required": [
+       "alpha",
+       "Zeta"
+      ]
+     }
+    },
+    {
+     "name": "noop",
+     "description": "does nothing",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- search: Search \"items\" with filters.\nSecond line.\n- noop: does nothing<|tool>declaration:search{description:<|\"|>Search \"items\" with filters.\nSecond line.<|\"|>,parameters:{properties:{alpha:{description:<|\"|>many<|\"|>,items:{type:<|\"|>STRING<|\"|>},type:<|\"|>ARRAY<|\"|>},beta:{properties:{x:{type:<|\"|>INTEGER<|\"|>},Y:{nullable:true,type:<|\"|>BOOLEAN<|\"|>}},required:[<|\"|>x<|\"|>],type:<|\"|>OBJECT<|\"|>},delta:{items:{properties:{k:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>k<|\"|>],type:<|\"|>OBJECT<|\"|>},type:<|\"|>ARRAY<|\"|>},gamma:{nullable:true,type:<|\"|>NUMBER<|\"|>},Zeta:{description:<|\"|>a zeta<|\"|>,enum:[<|\"|>a<|\"|>,<|\"|>b<|\"|>],type:<|\"|>STRING<|\"|>}},required:[<|\"|>alpha<|\"|>,<|\"|>Zeta<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:noop{description:<|\"|>does nothing<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+  },
+  {
+   "name": "step_rich_schema_after_call",
+   "kind": "step",
+   "messages": [
+    {
+     "role": "system",
+     "content": "Goal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- search: Search \"items\" with filters.\nSecond line.\n- noop: does nothing"
+    },
+    {
+     "role": "assistant",
+     "tool_call": {
+      "name": "search",
+      "args": {
+       "alpha": [
+        "a",
+        "b"
+       ],
+       "Zeta": "a",
+       "beta": {
+        "x": 1
+       }
+      }
+     }
+    },
+    {
+     "role": "tool",
+     "name": "search",
+     "ok": true,
+     "content": [
+      1,
+      2,
+      3
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "name": "search",
+     "description": "Search \"items\" with filters.\nSecond line.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "Zeta": {
+        "type": "string",
+        "description": "a zeta",
+        "enum": [
+         "a",
+         "b"
+        ]
+       },
+       "alpha": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "description": "many"
+       },
+       "beta": {
+        "type": "object",
+        "properties": {
+         "x": {
+          "type": "integer"
+         },
+         "Y": {
+          "type": "boolean",
+          "nullable": true
+         }
+        },
+        "required": [
+         "x"
+        ]
+       },
+       "gamma": {
+        "type": "number",
+        "nullable": true
+       },
+       "delta": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "k": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "k"
+         ]
+        }
+       }
+      },
+      "required": [
+       "alpha",
+       "Zeta"
+      ]
+     }
+    },
+    {
+     "name": "noop",
+     "description": "does nothing",
+     "parameters": {
+      "type": "object",
+      "properties": {}
+     }
+    }
+   ],
+   "prompt": "<bos><|turn>system\nGoal: find the cause of the failure\n\nYou investigate by calling tools, one at a time, then give a final answer.\nAvailable tools:\n- search: Search \"items\" with filters.\nSecond line.\n- noop: does nothing<|tool>declaration:search{description:<|\"|>Search \"items\" with filters.\nSecond line.<|\"|>,parameters:{properties:{alpha:{description:<|\"|>many<|\"|>,items:{type:<|\"|>STRING<|\"|>},type:<|\"|>ARRAY<|\"|>},beta:{properties:{x:{type:<|\"|>INTEGER<|\"|>},Y:{nullable:true,type:<|\"|>BOOLEAN<|\"|>}},required:[<|\"|>x<|\"|>],type:<|\"|>OBJECT<|\"|>},delta:{items:{properties:{k:{type:<|\"|>STRING<|\"|>}},required:[<|\"|>k<|\"|>],type:<|\"|>OBJECT<|\"|>},type:<|\"|>ARRAY<|\"|>},gamma:{nullable:true,type:<|\"|>NUMBER<|\"|>},Zeta:{description:<|\"|>a zeta<|\"|>,enum:[<|\"|>a<|\"|>,<|\"|>b<|\"|>],type:<|\"|>STRING<|\"|>}},required:[<|\"|>alpha<|\"|>,<|\"|>Zeta<|\"|>],type:<|\"|>OBJECT<|\"|>}}<tool|><|tool>declaration:noop{description:<|\"|>does nothing<|\"|>,parameters:{type:<|\"|>OBJECT<|\"|>}}<tool|><turn|>\n<|turn>model\n<|tool_call>call:search{\"alpha\": [\"a\", \"b\"], \"Zeta\": \"a\", \"beta\": {\"x\": 1}}<tool_call|><|tool_response>response:search{value:<|\"|>[1, 2, 3]<|\"|>}<tool_response|>"
+  }
+ ]
+}
