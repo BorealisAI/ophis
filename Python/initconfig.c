@@ -358,7 +358,8 @@ The following implementation-specific options are available:\n\
          ophis_persist, ophis_workbench_wait=MODE,\n\
          ophis_workbench_timeout=SECONDS, ophis_workbench_socket=PATH,\n\
          ophis_workbench_failures, ophis_workbench_breakpoint: Ophis library\n\
-         options, each also read from the variable OPHIS_<NAME> (unless -E or -I)\n\
+         options, each also read from the variable OPHIS_<NAME> (unless -E or\n\
+         -I; OPHIS_SEALED is read even then)\n\
 -X ophis_disable_workbench: the Ophis workbench cannot be enabled by any means;\n\
          also OPHIS_DISABLE_WORKBENCH, which is read even under -E and -I\n\
 -X ophis_live_heal[=0|1]: install the Ophis model-backed resolve handler at\n\
@@ -455,6 +456,11 @@ static const char usage_envvars[] =
 "                  (-X ophis_smart_errors)\n"
 "OPHIS_WORKBENCH : install the Ophis workbench's breakpoint hook and failure\n"
 "                  handler (-X ophis_workbench)\n"
+"OPHIS_<NAME>    : Ophis library options (BRAIN, SEALED, MODEL, MODELS_DIR,\n"
+"                  PERSIST, WORKBENCH_WAIT, WORKBENCH_TIMEOUT, WORKBENCH_SOCKET,\n"
+"                  WORKBENCH_FAILURES, WORKBENCH_BREAKPOINT); see the matching\n"
+"                  -X ophis_<name> options. OPHIS_SEALED is read even under -E\n"
+"                  and -I\n"
 "PYTHON_CONTEXT_AWARE_WARNINGS: if true (1), enable thread-safe warnings\n"
 "                  module behaviour (-X context_aware_warnings)\n"
 "PYTHON_CPU_COUNT: override the return value of os.cpu_count() (-X cpu_count)\n"
