@@ -58,11 +58,37 @@ that asks for the model before the weights are installed gets an error naming
 `python -m ophis.setup`; nothing downloads on its own, and nothing uses the
 network at run time.
 
-## Optional packages
+## The workbench
 
-The MCP client is imported lazily, so `import ophis` works without it. To
-install it, run this after `make install` (which runs `ensurepip`, so `pip` is
-available):
+The workbench lets an outside operator answer for a live Ophis process that is
+parked at a breakpoint or at a failing operation. Nothing listens inside the
+process: when it parks, it connects out over a Unix socket to a tool (in the
+examples repository, `scripts/workbench_mcp.py`) and answers one JSON request
+per line until it is released. The wire format is described at the top of
+`Lib/ophis/workbench/channel.py`. `OPHIS_WORKBENCH=1`, `python -m ophis.workbench
+run script.py` or `ophis.workbench.enable()` install the breakpoint hook and the
+failure handler, and that is all they do.
+
+The workbench can be ruled out of a deployment:
+
+- `OPHIS_DISABLE_WORKBENCH=1` in the environment: the process never parks or
+  connects, whatever else is set. It is honoured even under `-E` and `-I`.
+- `python -X ophis_disable_workbench`: the same.
+- `Tools/ophis/build.sh --without-workbench`: the installed distribution has no
+  `ophis.workbench` package and no tests for it, and importing it raises an
+  `ImportError` that says so. The option leaves a marker,
+  `_ophis_engine/without-workbench`, that `make install` reads (a build without
+  the option removes it); `make install OPHIS_WITHOUT_WORKBENCH=1` does the same
+  for one install. The source tree and the build tree always keep the package.
+
+Under `-E` and `-I` the workbench's own variables (`OPHIS_WORKBENCH` and
+`OPHIS_WORKBENCH_*`) are ignored; the other `OPHIS_*` flags are not.
+
+## Packages
+
+Nothing the library does needs a pip package, at build time (apart from CMake,
+above) or at run time. `requirements.txt` lists only `pytest`, which the lab
+tests in the examples repository use:
 
     ./python.exe -m pip install -r Tools/ophis/requirements.txt
 
