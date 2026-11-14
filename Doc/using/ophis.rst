@@ -1,0 +1,251 @@
+.. highlight:: sh
+
+.. _using-ophis:
+
+*****************************
+Using the Ophis distribution
+*****************************
+
+.. note::
+
+   This page describes the Ophis distribution of CPython, a fork of
+   CPython 3.14.  Everything on it is specific to the distribution and absent
+   from upstream CPython.  The rest of this manual applies to both, except
+   where a passage is marked as *Ophis distribution only*.
+
+The Ophis distribution adds to Python:
+
+* the :keyword:`posit` expression, which asks for a value that is described in
+  words (see :ref:`posit`);
+* a hook that is called when certain operations fail, and that can supply the
+  value the operation should have produced (see :ref:`ophis-resolve`);
+* the standard-library package :mod:`ophis`, which resolves both of these with
+  a small language model that runs inside the Python process;
+* the *workbench*, through which an operator outside the process can answer for
+  a process that is parked at a breakpoint or at a failure (see
+  :ref:`ophis-workbench`);
+* the options and variables that control these (see :ref:`using-on-envvars`
+  and :option:`-X`), and two build options (see :ref:`ophis-configure`).
+
+.. _ophis-support:
+
+What is supported
+=================
+
+* **One model.**  Only Gemma-4-12B (the 4-bit ``Q4_K_M`` file, 7.1 GB) is
+  supported.  The catalog of models, :data:`ophis.models.CATALOG`, has that one
+  entry, and the prompt format that the library writes is the one of this model.
+  Other models are not supported, whatever other files the engine can load.
+* **One tested platform.**  The only platform on which the distribution has
+  been tested is macOS with Metal on Apple silicon.  The engine is built to use
+  the GPU through Metal there.  Linux and CUDA are untested, and so is every
+  other platform.  Nothing here claims that they work.
+* **Memory.**  The catalog records that the model needs at least 16 GiB of
+  memory, and the default context size is 16384 tokens.  The setup command
+  warns when the machine has less.
+
+The :mod:`ophis` package is research code.  The check that is made on the code
+that a model writes for a :keyword:`posit` expression is not a sandbox (see
+:ref:`ophis-posit`), and the project's guidance is to use the distribution
+with applications that can tolerate its mistakes.  The model can be wrong.
+
+.. _ophis-setup:
+
+One-time setup of the weights
+=============================
+
+The weights of the model are not part of the distribution.  Fetch them once for
+each installation of Python::
+
+   python -m ophis.setup
+
+The command downloads the model, checks its SHA-256 against the value in the
+catalog, and only then puts the file in place.  If the download is interrupted,
+run the same command again; it resumes.  If the file is already installed and
+correct, the command says so and does nothing.
+
+If you already have the file, use it instead of downloading it::
+
+   python -m ophis.setup --from /path/to/gemma-4-12b-it-Q4_K_M.gguf --link
+
+``--link`` makes a symbolic link instead of a copy.  ``--list`` shows what is
+installed.  See :ref:`ophis-cli` for all the options.
+
+The weights go in :file:`{sys.base_prefix}/share/ophis/models`.  Every virtual
+environment that is made from the installation shares that directory, so
+setup is run once for the installation and not for each environment.  If the
+installation is not writable, the weights go in a directory of the user
+instead.  :func:`ophis.models.models_dir` gives the full rule.  To keep the
+weights somewhere else, set :envvar:`OPHIS_MODELS_DIR`; to use a single file
+in place of the default, set :envvar:`OPHIS_MODEL` to its path.
+
+A program that asks for the model before the weights are installed does not
+download them.  It gets :exc:`ophis.models.ModelNotInstalled`, whose message
+names the setup command.
+
+.. _ophis-network:
+
+The network at run time
+=======================
+
+A program never needs the network at run time.  The setup command is the
+only part of the library that uses it, and only to fetch the weights.  The
+model runs in the process, the prompt is written in the process, and the
+workbench talks to a Unix socket on the same machine.  Nothing downloads on its
+own, and nothing contacts a service when a :keyword:`posit` expression is
+resolved or a failure is healed.
+
+The exception is code that you supply.  A brain that is named in
+:envvar:`OPHIS_BRAIN` is ordinary Python and may do anything, including use the
+network.
+
+What is built in
+================
+
+Three parts of the distribution are compiled in or written into it, so that
+nothing has to be installed beside it.
+
+The engine
+   The extension module :mod:`!_ophis_llm` contains the engine that runs the
+   model (llama.cpp, at a pinned revision), linked in statically.  It loads a
+   file in GGUF format, and generates text from a prompt.  On macOS it uses the
+   GPU through Metal.  The module depends only on the system's libraries and
+   frameworks.  It is a private interface of the library: programs use the
+   classes of :mod:`ophis.harness.model` and not the module itself.  A Python
+   that was built without the engine can import :mod:`ophis`, but a request for
+   the model raises :exc:`ImportError` with a message that says so.
+
+The prompt format
+   The module :mod:`!ophis.gemma` renders a conversation, and the tool
+   declarations that a conversation needs, as the text that the model is
+   prompted with.  It follows the chat template stored in the model file for
+   the kinds of messages that the library sends.  Text that comes from the
+   program, such as the intent of a posit or the value of a variable, is
+   tokenized as text, so that a value that spells one of the model's special
+   markers cannot forge the structure of the conversation.
+
+The operator channel
+   The workbench (see :ref:`ophis-workbench`) is part of the package and
+   does not need anything installed.  The process connects out over a Unix
+   socket to a tool, in the format that the library documents.  The tool
+   itself is a separate program and is not part of the distribution.
+
+Building
+========
+
+The script :file:`Tools/ophis/build.sh` builds the distribution.  It fetches
+the engine at its pinned revision into a directory that the source tree
+ignores (the commit hash is the integrity check), builds the engine's static
+libraries with CMake, and runs :program:`configure` with the options in
+:ref:`ophis-configure` and then :program:`make`.  CMake is needed at build time
+only.  An engine that is already on disk at exactly the pinned revision can be
+given with ``--engine-dir``, to build without the network.  A plain
+:program:`configure` and :program:`make` without the engine still work: the
+extension module is not built.
+
+The distribution has two options of :program:`configure`,
+:option:`--with-ophis-engine` and :option:`--without-ophis-workbench`.  The
+script passes the first, and its own ``--without-workbench`` flag selects the
+second.  See :ref:`ophis-configure`.
+
+Deployment
+==========
+
+This section collects what to set when a program that uses the distribution is
+run somewhere other than a development machine.
+
+Sealing
+-------
+
+A sealed program never asks the model for a :keyword:`posit`.  Set
+:envvar:`OPHIS_SEALED` to ``1`` (or use :option:`-X ophis_sealed <-X>`) and
+every posit raises :exc:`ophis.substrate.volition.SealedVolitionError`, except
+for posits that have a recorded resolution to replay.  ``OPHIS_BRAIN=0`` has
+the same effect.  Because every posit goes through one engine, this seals every
+posit in the program, whatever the call stack.  The variable is honoured even
+when the interpreter runs with :option:`-E` or :option:`-I`.
+
+To pin the answers that an earlier run gave, record the resolutions in a
+:class:`ophis.substrate.provenance.ProvenanceLog` and replay the log; see
+:ref:`ophis-posit`.  To check that a source file contains the posits that you
+expect, list them without running it with
+:func:`ophis.tools.posit_sites.find_posit_sites_in_file`.
+
+The workbench
+-------------
+
+The workbench lets an outside operator run code in the process, and so a
+deployment may want it to be impossible to switch on.  There are three
+independent switches, any one of which is enough.  Each is checked every time
+the process is about to park.
+
+* Set :envvar:`OPHIS_DISABLE_WORKBENCH` to a non-empty value other than ``0``,
+  ``false``, ``no`` or ``off``.  It is read when the interpreter starts, even
+  under :option:`-E` and :option:`-I`, and code in the process cannot undo it by
+  changing :data:`os.environ`.
+* Start the interpreter with :option:`-X ophis_disable_workbench <-X>`.
+* Build or install Python with :option:`--without-ophis-workbench`.  The
+  installed distribution then has no :mod:`!ophis.workbench` package and no
+  tests for it, and importing it raises :exc:`ImportError`.
+
+If the variable and the option disagree, the workbench is disabled.  The first
+two protect against the environment, the command line and library code that
+uses the workbench.  They do not protect against arbitrary code that already
+runs in the process, which can replace any Python object; a build without the
+workbench does not have the code to replace.
+
+When the workbench is enabled, the process connects only to a socket whose
+directory and file belong to its own user and are not writable by others, and
+only to a listener that belongs to the same user.  The location of the socket
+is :envvar:`OPHIS_WORKBENCH_SOCKET`.
+
+The startup switches
+--------------------
+
+:envvar:`OPHIS_SMART_ERRORS`, :envvar:`OPHIS_LIVE_HEAL` and
+:envvar:`OPHIS_WORKBENCH` install their hooks in every Python process that
+inherits them, and so the environment of a service should not set them unless
+that is intended.  They are ignored under :option:`-E` and :option:`-I`.  Live
+healing changes the control flow of a program that fails (see
+:ref:`ophis-live-heal`), and the explanation of smart errors ends the process
+(see :ref:`ophis-envvars`).
+
+Audit hooks
+-----------
+
+The distribution raises three events that :func:`sys.addaudithook` hooks can
+observe (see :ref:`audit-events`):
+
+* ``ophis.posit`` when a :keyword:`posit` has been resolved, with the intent,
+  the source of the code that computed the value, and the value;
+* ``ophis.workbench.connect`` before a parked process connects to the tool, with
+  the path of the socket;
+* ``ophis.workbench.request`` before the process carries out a request of the
+  tool, with the name of the operation.
+
+A hook that raises an exception stops the action.  For the two workbench events,
+the process does not connect (it carries on as if nobody were listening), or
+the request is refused with an error.  For ``ophis.posit`` the exception
+propagates out of the :keyword:`posit` expression.  The value has been computed
+and recorded by then, and the program does not receive it.  For example, this
+hook allows no posit to complete and lets everything else pass::
+
+   import sys
+
+   def hook(event, args):
+       if event == "ophis.posit":
+           raise RuntimeError("posit is not allowed here")
+
+   sys.addaudithook(hook)
+
+Not supported, and not tested
+=============================
+
+* Any model other than Gemma-4-12B.
+* Any platform other than macOS with Metal.  Linux and CUDA are untested.
+* Windows.  The library has code for the user's data directory on Windows, but
+  the distribution has not been built or run there.
+* Use of the distribution to run code that is not trusted: the check on the
+  code that the model writes is not a sandbox.
+* A subinterpreter with the startup switches: only the main interpreter is
+  activated.

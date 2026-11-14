@@ -22,3 +22,4 @@ interpreter and things that make working with Python easier.
    android.rst
    ios.rst
    editors.rst
+   ophis.rst
