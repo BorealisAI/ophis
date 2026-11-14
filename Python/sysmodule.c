@@ -3656,6 +3656,46 @@ make_flags(PyInterpreterState *interp)
 }
 
 
+PyDoc_STRVAR(ophis_config__doc__,
+"sys._ophis_config\n\
+\n\
+The Ophis startup switches, as set when the interpreter started.  Read-only.");
+
+static PyTypeObject OphisConfigType;
+
+static PyStructSequence_Field ophis_config_fields[] = {
+    {"smart_errors",     "-X ophis_smart_errors"},
+    {"live_heal",        "-X ophis_live_heal"},
+    {"workbench",        "-X ophis_workbench"},
+    {"disable_workbench", "-X ophis_disable_workbench"},
+    {0}
+};
+
+static PyStructSequence_Desc ophis_config_desc = {
+    "sys._ophis_config",     /* name */
+    ophis_config__doc__,     /* doc */
+    ophis_config_fields,     /* fields */
+    4
+};
+
+static PyObject*
+make_ophis_config(const PyConfig *config)
+{
+    PyObject *obj = PyStructSequence_New(&OphisConfigType);
+    if (obj == NULL) {
+        return NULL;
+    }
+    int values[4] = {
+        config->ophis_smart_errors, config->ophis_live_heal,
+        config->ophis_workbench, config->ophis_disable_workbench,
+    };
+    for (Py_ssize_t i = 0; i < 4; i++) {
+        PyStructSequence_SET_ITEM(obj, i, PyBool_FromLong(values[i] > 0));
+    }
+    return obj;
+}
+
+
 PyDoc_STRVAR(version_info__doc__,
 "sys.version_info\n\
 \n\
@@ -4017,6 +4057,10 @@ _PySys_InitCore(PyThreadState *tstate, PyObject *sysdict)
     ENSURE_INFO_TYPE(FlagsType, flags_desc);
     SET_SYS("flags", make_flags(tstate->interp));
 
+    // sys._ophis_config: updated later by _PySys_UpdateConfig()
+    ENSURE_INFO_TYPE(OphisConfigType, ophis_config_desc);
+    SET_SYS("_ophis_config", make_ophis_config(_PyInterpreterState_GetConfig(tstate->interp)));
+
 #if defined(MS_WINDOWS)
     /* getwindowsversion */
     ENSURE_INFO_TYPE(WindowsVersionType, windows_version_desc);
@@ -4146,6 +4190,8 @@ _PySys_UpdateConfig(PyThreadState *tstate)
     if (res < 0) {
         return -1;
     }
+
+    SET_SYS("_ophis_config", make_ophis_config(config));
 
     SET_SYS("dont_write_bytecode", PyBool_FromLong(!config->write_bytecode));
 
@@ -4341,6 +4387,7 @@ _PySys_FiniTypes(PyInterpreterState *interp)
 {
     _PyStructSequence_FiniBuiltin(interp, &VersionInfoType);
     _PyStructSequence_FiniBuiltin(interp, &FlagsType);
+    _PyStructSequence_FiniBuiltin(interp, &OphisConfigType);
 #if defined(MS_WINDOWS)
     _PyStructSequence_FiniBuiltin(interp, &WindowsVersionType);
 #endif

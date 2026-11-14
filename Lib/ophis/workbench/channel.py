@@ -111,13 +111,13 @@ def forget_default_path() -> None:
 
 
 def workbench_env(name: str, default: str | None = None) -> str | None:
-    """Read one of the workbench's own variables (OPHIS_WORKBENCH,
-    OPHIS_WORKBENCH_*). Under -E and -I they are ignored, as Python ignores its
-    own PYTHON* variables there. Only these: the other OPHIS_* flags, and the
-    off switch (see the guard in entry.py), are read as before."""
-    if sys.flags.ignore_environment:
-        return default
-    return os.environ.get(name, default)
+    """Read one of the workbench's own library options (OPHIS_WORKBENCH_WAIT,
+    OPHIS_WORKBENCH_*) through ophis.runtime.option: a scoped override, `-X
+    ophis_workbench_*`, then the variable unless -E or -I. (The switches
+    OPHIS_WORKBENCH and OPHIS_DISABLE_WORKBENCH are not read here: they are
+    interpreter configuration, see the guard in entry.py.)"""
+    from ophis import runtime
+    return runtime.option(name[len("OPHIS_"):], default)
 
 
 def socket_path() -> str:

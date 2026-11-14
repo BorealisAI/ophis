@@ -32,7 +32,8 @@ The guard. One function, disabled_reason(), decides whether the workbench may
 be used at all, and require() raises WorkbenchDisabled when it may not. Every way
 into parking passes through it: the breakpoint hook and the failure handler (via
 _park(), the only place that parks), and enable(), which `import ophis` with
-OPHIS_WORKBENCH=1 and `python -m ophis.workbench run` both call. It is checked
+the startup activation (OPHIS_WORKBENCH=1 or -X ophis_workbench) and `python -m
+ophis.workbench run` both call. It is checked
 each time the process is about to park, not once at import. The off switches:
 
   OPHIS_DISABLE_WORKBENCH=1      (honoured even under -E and -I: it fails safe)
@@ -45,7 +46,6 @@ session.py, which holds the operations, never parks.
 """
 from __future__ import annotations
 
-import os
 import sys
 import threading
 
@@ -63,18 +63,20 @@ class WorkbenchDisabled(RuntimeError):
     would have switched it on or parked the process."""
 
 
-_OFF_VALUES = ("", "0", "false", "no", "off")
+def _startup_disabled() -> bool:
+    """Whether the interpreter was started with OPHIS_DISABLE_WORKBENCH or -X
+    ophis_disable_workbench. The one private reading function the guard uses
+    (tests patch it): the value is the interpreter's startup configuration,
+    which code in the process cannot change by editing os.environ."""
+    return bool(sys._ophis_config.disable_workbench)
 
 
 def disabled_reason() -> str | None:
     """Why the workbench may not be used right now, or None when it may. The one
-    place that decides. Read afresh on every call."""
-    value = os.environ.get("OPHIS_DISABLE_WORKBENCH")      # deliberately not workbench_env: -E/-I do not switch it off
-    if value is not None and value.strip().lower() not in _OFF_VALUES:
-        return "OPHIS_DISABLE_WORKBENCH is set"
-    option = sys._xoptions.get("ophis_disable_workbench")
-    if option is not None and str(option).strip().lower() not in _OFF_VALUES:
-        return "-X ophis_disable_workbench was given"
+    place that decides. Read afresh on every call, from the interpreter's
+    startup configuration and never from os.environ."""
+    if _startup_disabled():
+        return "OPHIS_DISABLE_WORKBENCH is set or -X ophis_disable_workbench was given"
     return None
 
 

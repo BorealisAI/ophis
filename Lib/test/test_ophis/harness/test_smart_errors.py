@@ -1,6 +1,8 @@
 from ophis.harness.model import ScriptedModel, ToolCall, FinalAnswer
 import sys
 
+from ophis import runtime
+
 from ophis.harness.apps.smart_errors import (
     SmartError, enable_from_env, explain_exception, smart_boundary,
 )
@@ -47,14 +49,16 @@ class SmartErrorsTests(OphisTestCase):
         self.assertEqual(value, 2)
 
     def test_enable_from_env_installs_the_hook_only_when_the_flag_is_set(self):
+        # The flag is the interpreter's startup switch (sys._ophis_config); a
+        # scoped override stands in for it here.
         original = sys.excepthook
         try:
-            self.delenv("OPHIS_SMART_ERRORS", raising=False)
-            self.assertIs(enable_from_env(ScriptedModel([])), False)
+            with runtime.overriding("SMART_ERRORS", False):
+                self.assertIs(enable_from_env(ScriptedModel([])), False)
             self.assertIs(sys.excepthook, original)
 
-            self.setenv("OPHIS_SMART_ERRORS", "1")
-            self.assertIs(enable_from_env(ScriptedModel([])), True)
+            with runtime.overriding("SMART_ERRORS", True):
+                self.assertIs(enable_from_env(ScriptedModel([])), True)
             self.assertIsNot(sys.excepthook, original)
         finally:
             sys.excepthook = original

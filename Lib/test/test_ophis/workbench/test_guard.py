@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import threading
+import unittest
 from pathlib import Path
 
 from ophis.workbench import channel, entry, session as S
@@ -27,49 +28,37 @@ sys.addaudithook(_audit_dispatch)      # hooks cannot be removed; the listeners 
 
 
 class GuardFunctionTests(OphisTestCase):
-    def setUp(self):
-        super().setUp()
-        self.delenv("OPHIS_DISABLE_WORKBENCH", raising=False)
-        self.setattr(sys, "_xoptions", {k: v for k, v in sys._xoptions.items() if k != "ophis_disable_workbench"})
-
     def test_nothing_set_means_allowed(self):
+        self.set_workbench_disabled(False)
         self.assertIsNone(entry.disabled_reason())
         entry.require()
 
-    def test_the_environment_variable_disables(self):
-        for value in ("1", "true", "yes", "on", "anything"):
-            self.setenv("OPHIS_DISABLE_WORKBENCH", value)
-            self.assertIn("OPHIS_DISABLE_WORKBENCH", entry.disabled_reason(), value)
-            with self.assertRaises(WorkbenchDisabled):
-                entry.require()
-
-    def test_the_variable_set_to_a_false_word_does_not_disable(self):
-        for value in ("", "0", "false", "no", "off"):
-            self.setenv("OPHIS_DISABLE_WORKBENCH", value)
-            self.assertIsNone(entry.disabled_reason(), value)
-
-    def test_the_x_option_disables(self):
-        sys._xoptions["ophis_disable_workbench"] = True
+    def test_the_startup_switch_disables(self):
+        self.set_workbench_disabled(True)
+        self.assertIn("OPHIS_DISABLE_WORKBENCH", entry.disabled_reason())
         self.assertIn("-X ophis_disable_workbench", entry.disabled_reason())
-        sys._xoptions["ophis_disable_workbench"] = "1"
-        self.assertIsNotNone(entry.disabled_reason())
-        sys._xoptions["ophis_disable_workbench"] = "0"
-        self.assertIsNone(entry.disabled_reason())
+        with self.assertRaises(WorkbenchDisabled):
+            entry.require()
 
-    def test_either_level_alone_is_enough_and_both_together_too(self):
+    @unittest.skipIf(sys._ophis_config.disable_workbench, "this process was started with the switch on")
+    def test_changing_the_environment_or_xoptions_later_changes_nothing(self):
+        # The guard reads the interpreter's startup configuration, not os.environ
+        # and not sys._xoptions: code in the process cannot switch it either way.
         self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
-        sys._xoptions["ophis_disable_workbench"] = True
-        self.assertIsNotNone(entry.disabled_reason())
+        self.setitem(sys._xoptions, "ophis_disable_workbench", True)
+        self.assertIsNone(entry.disabled_reason())
+        entry.require()
 
     def test_it_is_read_afresh_each_time(self):
+        self.set_workbench_disabled(False)
         self.assertIsNone(entry.disabled_reason())
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         self.assertIsNotNone(entry.disabled_reason())
-        self.delenv("OPHIS_DISABLE_WORKBENCH")
+        self.set_workbench_disabled(False)
         self.assertIsNone(entry.disabled_reason())
 
     def test_enable_raises_when_disabled_and_installs_nothing(self):
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         hook = sys.breakpointhook
         with self.assertRaises(WorkbenchDisabled):
             entry.enable()
@@ -100,7 +89,7 @@ class GuardedParkingTests(OphisTestCase):
         self.sock = self.tmp_path / "wb.sock"
         self.setenv("OPHIS_WORKBENCH_SOCKET", str(self.sock))
         self.delenv("OPHIS_WORKBENCH_WAIT", raising=False)
-        self.delenv("OPHIS_DISABLE_WORKBENCH", raising=False)
+        self.set_workbench_disabled(False)
         S.close_current()
         self.addCleanup(S.close_current)
         old_hook = sys.breakpointhook
@@ -119,7 +108,7 @@ class GuardedParkingTests(OphisTestCase):
         entry.install_breakpointhook()
         calls = []
         entry._previous_breakpointhook = lambda *a, **k: calls.append("previous")
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         breakpoint()
         self.assertEqual(calls, ["previous"])
         self.assertEqual(self.connects, [])
@@ -128,7 +117,7 @@ class GuardedParkingTests(OphisTestCase):
     def test_the_failure_handler_declines_once_disabled(self):
         from ophis.resolve import FailureContext
         h = entry.make_handler(timeout=5, boundary=sys._getframe(0))
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         ctx = FailureContext(op="subscript", frame=sys._getframe(0), operands=({}, "k"), exception=KeyError("k"))
         self.assertIsNone(h(ctx))
         self.assertEqual(self.connects, [])
@@ -152,17 +141,17 @@ class GuardedParkingTests(OphisTestCase):
 
         operate()
         self.assertEqual(len(self.connects), 1)
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         entry._previous_breakpointhook = lambda *a, **k: None
         work()
         self.assertEqual(len(self.connects), 1)
-        self.delenv("OPHIS_DISABLE_WORKBENCH")
+        self.set_workbench_disabled(False)
         operate()
         self.assertEqual(len(self.connects), 2)
         self.assertEqual(len(box), 3)
 
     def test_the_parking_helper_itself_raises(self):
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         with self.assertRaises(WorkbenchDisabled):
             entry._park("breakpoint", S.frames_from(sys._getframe(0)))
         self.assertEqual(self.connects, [])
@@ -262,7 +251,7 @@ class GuardProcessTests(OphisTestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("HOOK sys False", r.stdout)           # the hook was never installed
         self.assertIn("ENABLE refused the workbench is disabled", r.stdout)
-        self.assertIn("not started (the workbench is disabled: OPHIS_DISABLE_WORKBENCH is set)", r.stderr)
+        self.assertIn("not started (the workbench is disabled: OPHIS_DISABLE_WORKBENCH is set or -X ophis_disable_workbench was given)", r.stderr)
         self.assertEqual(r.stderr.count("not started"), 1)
         self.assertIn("AFTER", r.stdout)
         self._assert_never_connected()

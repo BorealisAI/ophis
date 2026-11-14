@@ -147,6 +147,15 @@ class OphisTestCase(unittest.TestCase):
             return
         self._env().unset(name)
 
+    def set_workbench_disabled(self, disabled=True):
+        """Make the workbench guard see the startup switch OPHIS_DISABLE_WORKBENCH
+        as `disabled` for the rest of the test. The real switch is interpreter
+        configuration fixed at startup, so a test that needs it either runs a
+        subprocess or patches the guard's one private reading function, as
+        this does."""
+        from ophis.workbench import entry
+        self.setattr(entry, "_startup_disabled", lambda: bool(disabled))
+
     def chdir(self, path):
         self.enterContext(os_helper.change_cwd(os.fspath(path)))
 

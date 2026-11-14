@@ -248,7 +248,7 @@ class ChannelFixTests(OphisTestCase):
         self.sock = self.tmp_path / "wb.sock"
         self.setenv("OPHIS_WORKBENCH_SOCKET", str(self.sock))
         self.delenv("OPHIS_WORKBENCH_WAIT", raising=False)
-        self.delenv("OPHIS_DISABLE_WORKBENCH", raising=False)
+        self.set_workbench_disabled(False)
         S.close_current()
         self.addCleanup(S.close_current)
         self.tool = Tool(self.sock)
@@ -288,7 +288,7 @@ class ChannelFixTests(OphisTestCase):
 
     def test_a_direct_park_or_dial_is_stopped_by_the_guard(self):
         from ophis.workbench.entry import WorkbenchDisabled
-        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        self.set_workbench_disabled(True)
         with self.assertRaises(WorkbenchDisabled):
             channel.park("breakpoint", S.frames_from(sys._getframe(0)))
         sess = S.open_session("breakpoint", S.frames_from(sys._getframe(0)))

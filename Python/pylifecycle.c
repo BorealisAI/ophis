@@ -88,6 +88,7 @@
 /* Forward declarations */
 static PyStatus add_main_module(PyInterpreterState *interp);
 static PyStatus init_import_site(void);
+static void init_ophis_activation(PyThreadState *tstate);
 static PyStatus init_set_builtins_open(void);
 static PyStatus init_sys_streams(PyThreadState *tstate);
 #ifdef __ANDROID__
@@ -1313,6 +1314,12 @@ init_interp_main(PyThreadState *tstate)
         if (_PyStatus_EXCEPTION(status)) {
             return status;
         }
+    }
+
+    if (is_main_interp) {
+        /* Ophis: after site (or where site would have run under -S). Never
+           aborts startup. */
+        init_ophis_activation(tstate);
     }
 
     if (is_main_interp) {
@@ -2620,6 +2627,67 @@ init_import_site(void)
     }
     Py_DECREF(m);
     return _PyStatus_OK();
+}
+
+/* Activate the Ophis startup switches (PyConfig.ophis_*), if any enabling
+   switch is on, by importing the private module ophis._startup and calling its
+   activate().  A missing ophis package (the build's bootstrap tools have no
+   standard-library packages) is skipped silently; any other failure prints one
+   line to stderr.  Startup always continues. */
+static void
+init_ophis_activation(PyThreadState *tstate)
+{
+    const PyConfig *config = _PyInterpreterState_GetConfig(tstate->interp);
+    if (!(config->ophis_smart_errors > 0 || config->ophis_live_heal > 0
+          || config->ophis_workbench > 0)) {
+        return;
+    }
+    PyObject *mod = PyImport_ImportModule("ophis._startup");
+    if (mod == NULL) {
+        if (PyErr_ExceptionMatches(PyExc_ModuleNotFoundError)) {
+            PyObject *exc = PyErr_GetRaisedException();
+            PyObject *name = PyObject_GetAttrString(exc, "name");
+            int absent = 0;
+            if (name != NULL && PyUnicode_Check(name)) {
+                absent = (PyUnicode_CompareWithASCIIString(name, "ophis") == 0
+                          || PyUnicode_CompareWithASCIIString(name, "ophis._startup") == 0);
+            }
+            PyErr_Clear();
+            Py_XDECREF(name);
+            if (absent) {
+                Py_DECREF(exc);
+                return;
+            }
+            PyErr_SetRaisedException(exc);
+        }
+        goto failed;
+    }
+    PyObject *res = PyObject_CallMethod(mod, "activate", NULL);
+    Py_DECREF(mod);
+    if (res == NULL) {
+        goto failed;
+    }
+    Py_DECREF(res);
+    return;
+
+failed:
+    {
+        PyObject *exc = PyErr_GetRaisedException();
+        const char *kind = exc ? Py_TYPE(exc)->tp_name : "error";
+        PyObject *text = exc ? PyObject_Str(exc) : NULL;
+        if (text == NULL) {
+            PyErr_Clear();
+        }
+        const char *msg = text ? PyUnicode_AsUTF8(text) : NULL;
+        if (msg == NULL) {
+            PyErr_Clear();
+            msg = "";
+        }
+        fprintf(stderr, "ophis: startup activation failed (%s: %s)\n", kind, msg);
+        PyErr_Clear();
+        Py_XDECREF(text);
+        Py_XDECREF(exc);
+    }
 }
 
 /* returns Py_None if the fd is not valid */

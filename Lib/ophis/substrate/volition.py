@@ -95,6 +95,7 @@ import typing
 from contextlib import contextmanager
 from types import FrameType, ModuleType
 
+from ophis import runtime
 from ophis.brains.base import Brain
 from ophis.events import MAX_REPR, VolitionPoint
 from ophis.introspect import describe_shape, describe_value
@@ -709,13 +710,13 @@ def install(
     only the direct-call seam is live. Returns the engine so callers can
     inspect `.provenance` after resolving.
 
-    `sealed=None` (the default) reads the `OPHIS_SEALED` env var (`"1"` ->
-    sealed) at install time -- the `-O`/`PYTHONOPTIMIZE` precedent, an
+    `sealed=None` (the default) reads `OPHIS_SEALED` (or -X ophis_sealed;
+    see `ophis.runtime.flag`) at install time -- the `-O`/`PYTHONOPTIMIZE` precedent, an
     external build-mode switch rather than a code change. Pass an explicit
     `True`/`False` to override the environment (e.g. from a test)."""
     global _default_engine
     if sealed is None:
-        sealed = os.environ.get(SEALED_ENV_VAR) == "1"
+        sealed = runtime.flag("SEALED")
     _default_engine = VolitionEngine(brain, provenance, max_attempts=max_attempts, sealed=sealed)
     set_resolver = getattr(sys, "_ophis_set_volition_resolver", None)
     if set_resolver is not None:
@@ -838,7 +839,7 @@ def resolve_default_brain() -> Brain | None:
         raise `VolitionError` with a specific reason, never a bare
         `ImportError`/`AttributeError`/`TypeError` bubbling up unexplained.
     """
-    spec = os.environ.get(BRAIN_ENV_VAR, "")
+    spec = runtime.option("BRAIN", "")
     if not spec:
         return LazyLocalBrain()
     if spec == "0":

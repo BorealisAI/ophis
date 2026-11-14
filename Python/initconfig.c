@@ -183,6 +183,10 @@ static const PyConfigSpec PYCONFIG_SPEC[] = {
          GLOBAL(&Py_FrozenFlag, 1)),
     SPEC(perf_profiling, UINT, READ_ONLY, NO_SYS, NO_GLOBAL),
     SPEC(remote_debug, BOOL, READ_ONLY, NO_SYS, NO_GLOBAL),
+    SPEC(ophis_smart_errors, BOOL, READ_ONLY, NO_SYS, NO_GLOBAL),
+    SPEC(ophis_live_heal, BOOL, READ_ONLY, NO_SYS, NO_GLOBAL),
+    SPEC(ophis_workbench, BOOL, READ_ONLY, NO_SYS, NO_GLOBAL),
+    SPEC(ophis_disable_workbench, BOOL, READ_ONLY, NO_SYS, NO_GLOBAL),
     SPEC(program_name, WSTR, READ_ONLY, NO_SYS, NO_GLOBAL),
     SPEC(run_command, WSTR_OPT, READ_ONLY, NO_SYS, NO_GLOBAL),
     SPEC(run_filename, WSTR_OPT, READ_ONLY, NO_SYS, NO_GLOBAL),
@@ -350,6 +354,19 @@ The following implementation-specific options are available:\n\
          0 disables the limit; also PYTHONINTMAXSTRDIGITS\n\
 -X no_debug_ranges: don't include extra location information in code objects;\n\
          also PYTHONNODEBUGRANGES\n\
+-X ophis_brain=SPEC, ophis_sealed, ophis_model=PATH, ophis_models_dir=DIR,\n\
+         ophis_persist, ophis_workbench_wait=MODE,\n\
+         ophis_workbench_timeout=SECONDS, ophis_workbench_socket=PATH,\n\
+         ophis_workbench_failures, ophis_workbench_breakpoint: Ophis library\n\
+         options, each also read from the variable OPHIS_<NAME> (unless -E or -I)\n\
+-X ophis_disable_workbench: the Ophis workbench cannot be enabled by any means;\n\
+         also OPHIS_DISABLE_WORKBENCH, which is read even under -E and -I\n\
+-X ophis_live_heal[=0|1]: install the Ophis model-backed resolve handler at\n\
+         startup; also OPHIS_LIVE_HEAL\n\
+-X ophis_smart_errors[=0|1]: install the Ophis smart-errors exception hook at\n\
+         startup; also OPHIS_SMART_ERRORS\n\
+-X ophis_workbench[=0|1]: install the Ophis workbench's breakpoint hook and\n\
+         failure handler at startup; also OPHIS_WORKBENCH\n\
 -X perf: support the Linux \"perf\" profiler; also PYTHONPERFSUPPORT=1\n\
 -X perf_jit: support the Linux \"perf\" profiler with DWARF support;\n\
          also PYTHON_PERF_JIT_SUPPORT=1\n\
@@ -430,6 +447,14 @@ static const char usage_envvars[] =
 "PYTHONUSERBASE  : defines the user base directory (site.USER_BASE)\n"
 "\n"
 "These variables have equivalent command-line options (see --help for details):\n"
+"OPHIS_DISABLE_WORKBENCH: the Ophis workbench cannot be enabled; read even\n"
+"                  under -E and -I (-X ophis_disable_workbench)\n"
+"OPHIS_LIVE_HEAL : install the Ophis model-backed resolve handler\n"
+"                  (-X ophis_live_heal)\n"
+"OPHIS_SMART_ERRORS: install the Ophis smart-errors exception hook\n"
+"                  (-X ophis_smart_errors)\n"
+"OPHIS_WORKBENCH : install the Ophis workbench's breakpoint hook and failure\n"
+"                  handler (-X ophis_workbench)\n"
 "PYTHON_CONTEXT_AWARE_WARNINGS: if true (1), enable thread-safe warnings\n"
 "                  module behaviour (-X context_aware_warnings)\n"
 "PYTHON_CPU_COUNT: override the return value of os.cpu_count() (-X cpu_count)\n"
@@ -1042,6 +1067,10 @@ _PyConfig_InitCompatConfig(PyConfig *config)
     config->tracemalloc = -1;
     config->perf_profiling = -1;
     config->remote_debug = -1;
+    config->ophis_smart_errors = -1;
+    config->ophis_live_heal = -1;
+    config->ophis_workbench = -1;
+    config->ophis_disable_workbench = -1;
     config->module_search_paths_set = 0;
     config->parse_argv = 0;
     config->site_import = -1;
@@ -2129,6 +2158,185 @@ config_init_remote_debug(PyConfig *config)
 
 }
 
+/* Ophis startup switches.  The three enabling switches take 1/true/yes/on or
+   0/false/no/off in any letter case; unset or empty is off; a -X option with
+   no value is on; -X wins over the variable; anything else is an error.  See
+   config_init_ophis_disable_workbench() for the fourth. */
+
+static int
+ophis_parse_bool(const char *text, int *result)
+{
+    while (*text == ' ' || *text == '\t') {
+        text++;
+    }
+    char buf[8];
+    size_t n = 0;
+    while (*text && n < sizeof(buf) - 1) {
+        char c = *text++;
+        buf[n++] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+    }
+    while (*text == ' ' || *text == '\t') {
+        text++;
+    }
+    if (*text != '\0') {
+        return -1;
+    }
+    buf[n] = '\0';
+    if (strcmp(buf, "1") == 0 || strcmp(buf, "true") == 0
+        || strcmp(buf, "yes") == 0 || strcmp(buf, "on") == 0) {
+        *result = 1;
+        return 0;
+    }
+    if (strcmp(buf, "0") == 0 || strcmp(buf, "false") == 0
+        || strcmp(buf, "no") == 0 || strcmp(buf, "off") == 0) {
+        *result = 0;
+        return 0;
+    }
+    return -1;
+}
+
+static int
+ophis_parse_bool_wide(const wchar_t *text, int *result)
+{
+    char buf[32];
+    size_t i = 0;
+    for (; text[i]; i++) {
+        if (i >= sizeof(buf) - 1 || text[i] > 127) {
+            return -1;
+        }
+        buf[i] = (char)text[i];
+    }
+    buf[i] = '\0';
+    return ophis_parse_bool(buf, result);
+}
+
+static PyStatus
+config_init_ophis_switch(PyConfig *config, int *field,
+                         const char *envname, wchar_t *xname,
+                         const char *errmsg_env, const char *errmsg_x)
+{
+    int value = 0;
+    const char *env = config_get_env(config, envname);
+    if (env && *env) {
+        if (ophis_parse_bool(env, &value) < 0) {
+            return _PyStatus_ERR(errmsg_env);
+        }
+    }
+    const wchar_t *xoption = config_get_xoption(config, xname);
+    if (xoption) {
+        const wchar_t *sep = wcschr(xoption, L'=');
+        if (!sep) {
+            value = 1;
+        }
+        else if (ophis_parse_bool_wide(sep + 1, &value) < 0) {
+            return _PyStatus_ERR(errmsg_x);
+        }
+    }
+    *field = value;
+    return _PyStatus_OK();
+}
+
+/* OPHIS_DISABLE_WORKBENCH fails safe, so it is never a startup error and it is
+   read with a direct environment lookup: unlike every other variable it is
+   honoured under -E and -I (a deliberate departure from
+   PYTHON_DISABLE_REMOTE_DEBUG).  Any value except empty, 0, false, no or off
+   disables the workbench.  If the variable and the -X option disagree,
+   disabled wins.  Only a configuration made by PyConfig_InitIsolatedConfig()
+   ignores the environment here, like everything else in it. */
+static int
+ophis_disable_value(const char *text)
+{
+    int value;
+    while (*text == ' ' || *text == '\t') {
+        text++;
+    }
+    if (*text == '\0') {
+        return 0;
+    }
+    if (ophis_parse_bool(text, &value) == 0 && value == 0) {
+        return 0;
+    }
+    return 1;
+}
+
+static PyStatus
+config_init_ophis_disable_workbench(PyConfig *config)
+{
+    int disabled = 0;
+    if (config->_config_init != _PyConfig_INIT_ISOLATED) {
+        const char *env = getenv("OPHIS_DISABLE_WORKBENCH");
+        if (env && ophis_disable_value(env)) {
+            disabled = 1;
+        }
+    }
+    const wchar_t *xoption = config_get_xoption(config, L"ophis_disable_workbench");
+    if (xoption) {
+        const wchar_t *sep = wcschr(xoption, L'=');
+        if (!sep) {
+            disabled = 1;
+        }
+        else {
+            char buf[32];
+            size_t i = 0;
+            int ok = 1;
+            for (; sep[1 + i]; i++) {
+                if (i >= sizeof(buf) - 1 || sep[1 + i] > 127) {
+                    ok = 0;
+                    break;
+                }
+                buf[i] = (char)sep[1 + i];
+            }
+            buf[ok ? i : 0] = '\0';
+            /* A value that cannot be read counts as "disable". */
+            if (!ok || ophis_disable_value(buf)) {
+                disabled = 1;
+            }
+        }
+    }
+    config->ophis_disable_workbench = disabled;
+    return _PyStatus_OK();
+}
+
+static PyStatus
+config_init_ophis(PyConfig *config)
+{
+    PyStatus status;
+    if (config->ophis_smart_errors < 0) {
+        status = config_init_ophis_switch(config, &config->ophis_smart_errors,
+            "OPHIS_SMART_ERRORS", L"ophis_smart_errors",
+            "OPHIS_SMART_ERRORS=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)",
+            "-X ophis_smart_errors=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)");
+        if (_PyStatus_EXCEPTION(status)) {
+            return status;
+        }
+    }
+    if (config->ophis_live_heal < 0) {
+        status = config_init_ophis_switch(config, &config->ophis_live_heal,
+            "OPHIS_LIVE_HEAL", L"ophis_live_heal",
+            "OPHIS_LIVE_HEAL=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)",
+            "-X ophis_live_heal=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)");
+        if (_PyStatus_EXCEPTION(status)) {
+            return status;
+        }
+    }
+    if (config->ophis_workbench < 0) {
+        status = config_init_ophis_switch(config, &config->ophis_workbench,
+            "OPHIS_WORKBENCH", L"ophis_workbench",
+            "OPHIS_WORKBENCH=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)",
+            "-X ophis_workbench=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)");
+        if (_PyStatus_EXCEPTION(status)) {
+            return status;
+        }
+    }
+    if (config->ophis_disable_workbench < 0) {
+        status = config_init_ophis_disable_workbench(config);
+        if (_PyStatus_EXCEPTION(status)) {
+            return status;
+        }
+    }
+    return _PyStatus_OK();
+}
+
 static PyStatus
 config_init_tracemalloc(PyConfig *config)
 {
@@ -2352,6 +2560,11 @@ config_read_complex_options(PyConfig *config)
         if (_PyStatus_EXCEPTION(status)) {
             return status;
         }
+    }
+
+    status = config_init_ophis(config);
+    if (_PyStatus_EXCEPTION(status)) {
+        return status;
     }
 
     if (config->int_max_str_digits < 0) {
@@ -2727,6 +2940,18 @@ config_read(PyConfig *config, int compute_path_config)
     }
     if (config->remote_debug < 0) {
         config->remote_debug = -1;
+    }
+    if (config->ophis_smart_errors < 0) {
+        config->ophis_smart_errors = 0;
+    }
+    if (config->ophis_live_heal < 0) {
+        config->ophis_live_heal = 0;
+    }
+    if (config->ophis_workbench < 0) {
+        config->ophis_workbench = 0;
+    }
+    if (config->ophis_disable_workbench < 0) {
+        config->ophis_disable_workbench = 0;
     }
     if (config->use_hash_seed < 0) {
         config->use_hash_seed = 0;

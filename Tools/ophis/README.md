@@ -58,6 +58,48 @@ that asks for the model before the weights are installed gets an error naming
 `python -m ophis.setup`; nothing downloads on its own, and nothing uses the
 network at run time.
 
+## Startup configuration
+
+Four switches are interpreter configuration, like `-X faulthandler`: fields of
+`PyConfig`, read by the interpreter at startup from a `-X` option or a variable
+(the option wins), fixed for the life of the process, and visible read-only as
+`sys._ophis_config`.
+
+| Variable | `-X` option | Effect |
+|---|---|---|
+| `OPHIS_SMART_ERRORS` | `-X ophis_smart_errors` | install the smart-errors exception hook |
+| `OPHIS_LIVE_HEAL` | `-X ophis_live_heal` | install the model-backed resolve handler |
+| `OPHIS_WORKBENCH` | `-X ophis_workbench` | install the workbench's breakpoint hook and failure handler |
+| `OPHIS_DISABLE_WORKBENCH` | `-X ophis_disable_workbench` | the workbench cannot be enabled by any means |
+
+The first three take `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off` in any
+letter case; unset or empty is off; a `-X` option with no value is on; any
+other value is a startup error that names it. The last fails safe: any value
+except empty, `0`, `false`, `no` or `off` disables the workbench, and if the
+variable and the option disagree, disabled wins. Under `-E` and `-I` the three
+enabling variables are ignored (the `-X` options are not, being on the command
+line), but `OPHIS_DISABLE_WORKBENCH` is still read, so that the off switch fails
+safe. A program that embeds Python reads the environment like `python` does with
+the normal configuration; the isolated configuration leaves all four off.
+
+When an enabling switch is on, the interpreter imports the private module
+`ophis._startup` and calls its `activate()` once the main interpreter has
+finished starting (after `site`, or at the same point under `-S`). No `import
+ophis` is needed, and there is no `sitecustomize`: that name belongs to whoever
+administers an installation. Subinterpreters are not activated. A failure
+prints one line to standard error and the program runs on; if the `ophis`
+package cannot be found at all (the build's bootstrap tools), nothing is
+printed.
+
+The other `OPHIS_*` variables are library options, read when used through
+`ophis.runtime.option` / `flag`, in this order: a scoped override made in code
+(`ophis.runtime.overriding`); the `-X` option `ophis_<name>` (`-X
+ophis_brain=...`, `-X ophis_workbench_socket=...`); the variable, unless the
+interpreter was started with `-E` or `-I`; the default. They are `OPHIS_BRAIN`,
+`OPHIS_SEALED`, `OPHIS_MODEL`, `OPHIS_MODELS_DIR`, `OPHIS_PERSIST` and the
+workbench's `OPHIS_WORKBENCH_WAIT`, `_TIMEOUT`, `_SOCKET`, `_FAILURES` and
+`_BREAKPOINT`. `./python.exe --help-xoptions` and `--help-env` list them.
+
 ## The workbench
 
 The workbench lets an outside operator answer for a live Ophis process that is
@@ -65,14 +107,16 @@ parked at a breakpoint or at a failing operation. Nothing listens inside the
 process: when it parks, it connects out over a Unix socket to a tool (in the
 examples repository, `scripts/workbench_mcp.py`) and answers one JSON request
 per line until it is released. The wire format is described at the top of
-`Lib/ophis/workbench/channel.py`. `OPHIS_WORKBENCH=1`, `python -m ophis.workbench
-run script.py` or `ophis.workbench.enable()` install the breakpoint hook and the
-failure handler, and that is all they do.
+`Lib/ophis/workbench/channel.py`. `OPHIS_WORKBENCH=1` (or `-X ophis_workbench`),
+`python -m ophis.workbench run script.py` or `ophis.workbench.enable()` install
+the breakpoint hook and the failure handler, and that is all they do.
 
 The workbench can be ruled out of a deployment:
 
 - `OPHIS_DISABLE_WORKBENCH=1` in the environment: the process never parks or
-  connects, whatever else is set. It is honoured even under `-E` and `-I`.
+  connects, whatever else is set. It is honoured even under `-E` and `-I`. It is
+  read once, at startup; code in the process cannot undo it by changing
+  `os.environ`.
 - `python -X ophis_disable_workbench`: the same.
 - `Tools/ophis/build.sh --without-workbench`: the installed distribution has no
   `ophis.workbench` package and no tests for it, and importing it raises an
@@ -89,8 +133,9 @@ directory>.sock` instead. The process connects only to a socket and directory
 that belong to its user and that others cannot write to, and after connecting it
 checks the peer's user id (`SO_PEERCRED`, or `LOCAL_PEERCRED` on macOS).
 
-Under `-E` and `-I` the workbench's own variables (`OPHIS_WORKBENCH` and
-`OPHIS_WORKBENCH_*`) are ignored; the other `OPHIS_*` flags are not.
+Under `-E` and `-I` the workbench's variables (`OPHIS_WORKBENCH` and
+`OPHIS_WORKBENCH_*`) are ignored, like every other `OPHIS_*` variable except
+`OPHIS_DISABLE_WORKBENCH`.
 
 ## Packages
 

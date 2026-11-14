@@ -25,6 +25,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from ophis import runtime
+
 __all__ = [
     "CatalogEntry", "CATALOG", "DEFAULT_MODEL", "ModelNotInstalled", "ChecksumError",
     "models_dir", "default_model_path", "installed_path", "require_installed",
@@ -104,7 +106,7 @@ def models_dir() -> Path:
        or can be created;
     3. a per-user directory, for an installation that is not writable.
     """
-    override = os.environ.get("OPHIS_MODELS_DIR")
+    override = runtime.option("MODELS_DIR")
     if override:
         return Path(override).expanduser().resolve()
     shared = Path(sys.base_prefix) / "share" / "ophis" / "models"
@@ -121,7 +123,7 @@ def installed_path(entry: CatalogEntry) -> Path:
 def default_model_path() -> Path:
     """The model file `LocalModel` and `GemmaModel` use: `OPHIS_MODEL` (a path
     to a GGUF file) if set, else the default catalog entry's file."""
-    override = os.environ.get("OPHIS_MODEL")
+    override = runtime.option("MODEL")
     return Path(override) if override else installed_path(CATALOG[DEFAULT_MODEL])
 
 

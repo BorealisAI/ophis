@@ -79,9 +79,9 @@ def debug_build(program):
 
 def remove_python_envvars():
     env = dict(os.environ)
-    # Remove PYTHON* environment variables to get deterministic environment
+    # Remove PYTHON* and OPHIS_* environment variables to get deterministic environment
     for key in list(env):
-        if key.startswith('PYTHON'):
+        if key.startswith(('PYTHON', 'OPHIS_')):
             del env[key]
     return env
 
@@ -725,6 +725,10 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
         'verbose': 0,
         'quiet': False,
         'remote_debug': True,
+        'ophis_smart_errors': False,
+        'ophis_live_heal': False,
+        'ophis_workbench': False,
+        'ophis_disable_workbench': False,
         'user_site_directory': True,
         'configure_c_stdio': False,
         'buffered_stdio': True,
@@ -1075,6 +1079,10 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
             'quiet': True,
             'buffered_stdio': False,
             'remote_debug': True,
+            'ophis_smart_errors': False,
+            'ophis_live_heal': False,
+            'ophis_workbench': False,
+            'ophis_disable_workbench': False,
             'user_site_directory': False,
             'pathconfig_warnings': False,
         }
@@ -1131,6 +1139,10 @@ class InitConfigTests(EmbeddingTestsMixin, unittest.TestCase):
             'verbose': 1,
             'quiet': True,
             'remote_debug': True,
+            'ophis_smart_errors': False,
+            'ophis_live_heal': False,
+            'ophis_workbench': False,
+            'ophis_disable_workbench': False,
             'configure_c_stdio': True,
             'buffered_stdio': False,
             'user_site_directory': False,
