@@ -1,4 +1,6 @@
+import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from ophis.brains.model import LocalModel, default_model_path
@@ -26,6 +28,13 @@ class ModelTests(OphisTestCase):
         from ophis.models import ModelNotInstalled
         with self.assertRaisesRegex(ModelNotInstalled, "python -m ophis.setup"):
             LocalModel(self.tmp_path / "missing.gguf")
+
+    def test_a_python_built_without_the_engine_says_so(self):
+        weights = self.tmp_path / "w.gguf"
+        weights.write_bytes(b"GGUF")
+        with unittest.mock.patch.dict(sys.modules, {"_ophis_llm": None}), \
+                self.assertRaisesRegex(ImportError, "built without the model engine"):
+            LocalModel(weights)
 
     def test_default_model_path_env_override(self):
         self.setenv("OPHIS_MODEL", "/tmp/x.gguf")

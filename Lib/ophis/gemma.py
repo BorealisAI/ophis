@@ -349,7 +349,12 @@ class GemmaChat:
     def __init__(self, path, n_ctx: int) -> None:
         from ophis.models import require_installed
         path = require_installed(path)
-        import _ophis_llm
+        try:
+            import _ophis_llm
+        except ImportError as e:
+            raise ImportError(
+                "This Python was built without the model engine (the extension "
+                "module _ophis_llm). Build it with Tools/ophis/build.sh.") from e
         self._model = _ophis_llm.Model(path, n_ctx=n_ctx, n_gpu_layers=-1)
         self.name = Path(path).stem
         self.context_window = n_ctx
