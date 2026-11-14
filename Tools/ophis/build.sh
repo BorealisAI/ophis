@@ -11,19 +11,23 @@
 #                                        --allow-dirty-engine overrides that check)
 #   Tools/ophis/build.sh --without-workbench                 # leave ophis.workbench out of the install
 #
-# --without-workbench: the installed distribution (make install) contains no
-# ophis.workbench package and no tests for it, and importing ophis.workbench
-# raises an ImportError that says so. The source tree and the build tree keep
-# the package. The option leaves a marker, _ophis_engine/without-workbench,
-# which the Makefile reads at install time; a build without the option removes
-# it. For a single install, `make install OPHIS_WITHOUT_WORKBENCH=1` does the same.
+# --without-workbench: passes ./configure --without-ophis-workbench. The
+# installed distribution (make install) then contains no ophis.workbench
+# package and no tests for it, and importing ophis.workbench raises an
+# ImportError that says so. The source tree and the build tree keep the package.
 #
 # The model engine (llama.cpp) is compiled into the _ophis_llm extension
 # module. This script fetches it at a pinned commit, builds its static
-# libraries with CMake (bootstrapped with pip if CMake is not installed), and
-# writes the module's line into Modules/Setup.local before ./configure. The
-# engine lives in the gitignored directory _ophis_engine/ inside the fork.
-# OPHIS_ENGINE_DIR is the environment form of --engine-dir.
+# libraries with CMake (bootstrapped with pip if CMake is not installed),
+# gathers headers and libraries into a prefix, _ophis_engine/dist/{include,lib},
+# and passes that prefix to ./configure --with-ophis-engine=. The engine lives in
+# the gitignored directory _ophis_engine/ inside the fork. OPHIS_ENGINE_DIR is
+# the environment form of --engine-dir.
+#
+# Everything this script does for the build is a ./configure option, so the
+# same interpreter can be built by hand:
+#   Tools/ophis/build.sh --engine-only
+#   ./configure --with-ophis-engine=$PWD/_ophis_engine/dist [--without-ophis-workbench] ...
 #
 # Configures against Homebrew's openssl@3/xz (needed on macOS, where
 # configure can't find OpenSSL/liblzma headers without help), regenerates
@@ -60,8 +64,8 @@ done
 
 die() { echo "build.sh: $*" >&2; exit 1; }
 
-# The module's line in Modules/Setup.local is split on whitespace by makesetup,
-# so a path with a space cannot be written there. Say so now, not after a build.
+# The module's build line is split on whitespace by makesetup, so a path with a
+# space cannot be used. Say so now, not after a build.
 case "$FORK_DIR" in
     *[[:space:]]*) die "the fork directory path contains whitespace ($FORK_DIR); move it to a path without spaces";;
 esac
@@ -137,48 +141,47 @@ engine_build() {
         > "$ENGINE_ROOT/build.log" 2>&1 || { tail -30 "$ENGINE_ROOT/build.log"; die "engine build failed"; }
 }
 
-# Write the module's line into Modules/Setup.local (gitignored), between
-# markers, keeping anything else a developer put there. configure.ac is not
-# touched; ./configure and make read Setup.local on their own. libggml.a is
-# force-loaded so the compute backends register themselves.
-engine_wire() {
-    local b="$ENGINE_BUILD" setup="$FORK_DIR/Modules/Setup.local"
-    local line="_ophis_llm _ophis_llm.c -I$ENGINE_SRC/include -I$ENGINE_SRC/ggml/include"
-    line="$line -Wl,-force_load,$b/ggml/src/libggml.a $b/src/libllama.a"
-    line="$line $b/ggml/src/ggml-metal/libggml-metal.a $b/ggml/src/ggml-blas/libggml-blas.a"
-    line="$line $b/ggml/src/libggml-cpu.a $b/ggml/src/libggml-base.a"
-    [ -f "$b/vendor/hash/libvendor-hash.a" ] && line="$line $b/vendor/hash/libvendor-hash.a"
-    line="$line -framework Metal -framework MetalKit -framework Foundation -framework Accelerate -lc++"
-    local keep=""
-    if [ -f "$setup" ]; then
-        # Remove only our own block. A BEGIN without its END would make sed
-        # delete to the end of the file, so refuse to touch such a file.
-        if grep -q '^# BEGIN ophis engine' "$setup" && ! grep -q '^# END ophis engine' "$setup"; then
-            die "$setup has '# BEGIN ophis engine' but no '# END ophis engine'; fix or remove that block and rerun"
-        fi
-        keep="$(sed '/^# BEGIN ophis engine/,/^# END ophis engine/d' "$setup")"
-    fi
-    {
-        [ -n "$keep" ] && printf '%s\n' "$keep"
-        printf '# BEGIN ophis engine (written by Tools/ophis/build.sh)\n*shared*\n%s\n# END ophis engine\n' "$line"
-    } > "$setup.new"
-    mv "$setup.new" "$setup"
-    echo "==> wrote _ophis_llm into Modules/Setup.local"
+# Gather the engine's headers and static libraries into one prefix,
+# _ophis_engine/dist/{include,lib}: the directory ./configure --with-ophis-engine
+# takes. Replaced as a whole each time, so it always matches the build.
+engine_install() {
+    local b="$ENGINE_BUILD" d="$ENGINE_ROOT/dist" f lib
+    rm -rf "$d"
+    mkdir -p "$d/include" "$d/lib"
+    cp "$ENGINE_SRC"/include/*.h "$ENGINE_SRC"/ggml/include/*.h "$d/include/"
+    for lib in ggml/src/libggml.a src/libllama.a ggml/src/ggml-metal/libggml-metal.a \
+               ggml/src/ggml-blas/libggml-blas.a ggml/src/libggml-cpu.a \
+               ggml/src/libggml-base.a vendor/hash/libvendor-hash.a; do
+        [ -f "$b/$lib" ] && cp "$b/$lib" "$d/lib/"
+    done
+    ENGINE_PREFIX="$d"
+    echo "==> engine prefix: $d"
 }
 
-# The install reads this marker (Makefile.pre.in, OPHIS_WITHOUT_WORKBENCH).
-mkdir -p "$ENGINE_ROOT"
-if [ "$WITHOUT_WORKBENCH" = "1" ]; then
-    : > "$ENGINE_ROOT/without-workbench"
-    echo "==> ophis.workbench will be left out of the installed distribution"
-else
+# Earlier versions of this script wired the module through a block in
+# Modules/Setup.local (gitignored) and a marker file. configure does that now;
+# remove the old block so the module is not declared twice, keeping anything
+# else a developer put in Setup.local.
+migrate_old_wiring() {
+    local setup="$FORK_DIR/Modules/Setup.local"
     rm -f "$ENGINE_ROOT/without-workbench"
-fi
+    [ -f "$setup" ] || return 0
+    grep -q '^# BEGIN ophis engine' "$setup" || return 0
+    # A BEGIN without its END would make sed delete to the end of the file, so
+    # refuse to touch such a file.
+    grep -q '^# END ophis engine' "$setup" \
+        || die "$setup has '# BEGIN ophis engine' but no '# END ophis engine'; fix or remove that block and rerun"
+    sed '/^# BEGIN ophis engine/,/^# END ophis engine/d' "$setup" > "$setup.new"
+    mv "$setup.new" "$setup"
+    echo "==> removed the old _ophis_llm block from Modules/Setup.local (./configure declares the module now)"
+}
 
+mkdir -p "$ENGINE_ROOT"
+migrate_old_wiring
 engine_fetch
 engine_cmake
 engine_build
-engine_wire
+engine_install
 [ "$ENGINE_ONLY" = "1" ] && exit 0
 
 # Release build by default. Set OPHIS_FORK_DEBUG=1 for a --with-pydebug build
@@ -194,8 +197,14 @@ else
 fi
 CPPFLAGS="-I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/openssl@3/include" \
 LDFLAGS="-L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/openssl@3/lib" \
+WORKBENCH_FLAG=""
+if [ "$WITHOUT_WORKBENCH" = "1" ]; then
+    WORKBENCH_FLAG="--without-ophis-workbench"
+    echo "==> ophis.workbench will be left out of the installed distribution"
+fi
 ./configure $DEBUG_FLAG --prefix="$PWD/_install" \
-    --with-openssl=/opt/homebrew/opt/openssl@3
+    --with-openssl=/opt/homebrew/opt/openssl@3 \
+    --with-ophis-engine="$ENGINE_PREFIX" $WORKBENCH_FLAG
 
 echo "==> make pybuilddir.txt (restore build-tree landmark; ./configure invalidates it,"
 echo "    and without it python.exe can't find its stdlib to run the regen-cases scripts)"

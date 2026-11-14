@@ -8334,6 +8334,99 @@ PY_STDLIB_MOD([_ssl], [], [test "$ac_cv_working_openssl_ssl" = yes],
 PY_STDLIB_MOD([_hashlib], [], [test "$ac_cv_working_openssl_hashlib" = yes],
   [$OPENSSL_INCLUDES], [$OPENSSL_LDFLAGS $OPENSSL_LDFLAGS_RPATH $LIBCRYPTO_LIBS])
 
+dnl Ophis: the model engine module and the workbench package.
+dnl
+dnl --with-ophis-engine=PREFIX enables _ophis_llm, which statically links the
+dnl llama.cpp engine installed under PREFIX (PREFIX/include, PREFIX/lib; the
+dnl layout Tools/ophis/build.sh produces in _ophis_engine/dist).
+AC_MSG_CHECKING([for --with-ophis-engine])
+AC_ARG_WITH([ophis-engine],
+  [AS_HELP_STRING([--with-ophis-engine=PREFIX],
+    [build the _ophis_llm extension module, linking the statically built
+     llama.cpp engine under PREFIX (include/ and lib/); see Tools/ophis/build.sh
+     (default is no)])],
+  [], [with_ophis_engine=no])
+AS_CASE([$with_ophis_engine],
+  [no], [AC_MSG_RESULT([no])],
+  [yes], [AC_MSG_RESULT([yes])
+    AC_MSG_ERROR([--with-ophis-engine needs the engine prefix: --with-ophis-engine=PREFIX])],
+  [AC_MSG_RESULT([$with_ophis_engine])])
+
+OPHIS_ENGINE_CFLAGS=
+OPHIS_ENGINE_LIBS=
+have_ophis_engine=no
+AS_VAR_IF([with_ophis_engine], [no], [], [
+  AS_CASE([$with_ophis_engine], [/*], [], [
+    dnl The prefix is written into Makefile paths; make it absolute.
+    AS_IF([test -d "$with_ophis_engine"],
+      [with_ophis_engine=`cd "$with_ophis_engine" && pwd`])
+  ])
+  AS_IF([test -d "$with_ophis_engine"], [], [
+    AC_MSG_ERROR([--with-ophis-engine: $with_ophis_engine is not a directory])])
+  AS_CASE([$with_ophis_engine], [*" "*], [
+    AC_MSG_ERROR([--with-ophis-engine: the prefix ($with_ophis_engine) contains whitespace, which module build lines cannot carry])])
+  dnl Headers and static libraries the module needs.
+  ophis_engine_missing=
+  for ophis_h in llama.h ggml.h ggml-backend.h ggml-cpu.h gguf.h; do
+    AS_IF([test -f "$with_ophis_engine/include/$ophis_h"], [],
+      [ophis_engine_missing="$ophis_engine_missing include/$ophis_h"])
+  done
+  ophis_engine_libs="libllama.a libggml.a libggml-cpu.a libggml-base.a"
+  AS_CASE([$ac_sys_system],
+    [Darwin*], [ophis_engine_libs="$ophis_engine_libs libggml-metal.a libggml-blas.a"])
+  for ophis_l in $ophis_engine_libs; do
+    AS_IF([test -f "$with_ophis_engine/lib/$ophis_l"], [],
+      [ophis_engine_missing="$ophis_engine_missing lib/$ophis_l"])
+  done
+  AS_IF([test -n "$ophis_engine_missing"], [
+    AC_MSG_ERROR([--with-ophis-engine: $with_ophis_engine does not hold a built llama.cpp engine; missing:$ophis_engine_missing
+(Tools/ophis/build.sh --engine-only builds one into _ophis_engine/dist)])])
+
+  dnl libggml.a is linked whole so that the compute backends register
+  dnl themselves; the other archives are pulled in as needed.
+  ophis_elib="$with_ophis_engine/lib"
+  OPHIS_ENGINE_CFLAGS="-I$with_ophis_engine/include"
+  AS_CASE([$ac_sys_system],
+    [Darwin*], [
+      dnl Verified: macOS (arm64), Metal and Accelerate backends.
+      OPHIS_ENGINE_LIBS="-Wl,-force_load,$ophis_elib/libggml.a $ophis_elib/libllama.a"
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libggml-metal.a $ophis_elib/libggml-blas.a"
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libggml-cpu.a $ophis_elib/libggml-base.a"
+      AS_IF([test -f "$ophis_elib/libvendor-hash.a"],
+        [OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libvendor-hash.a"])
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS -framework Metal -framework MetalKit -framework Foundation -framework Accelerate -lc++"
+    ],
+    [
+      dnl UNTESTED: the generic equivalent for other platforms (CPU backend
+      dnl only; the engine must have been built with GGML_OPENMP=OFF or the
+      dnl compiler's OpenMP runtime added to LDFLAGS).
+      OPHIS_ENGINE_LIBS="-Wl,--whole-archive $ophis_elib/libggml.a -Wl,--no-whole-archive $ophis_elib/libllama.a"
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libggml-cpu.a $ophis_elib/libggml-base.a"
+      AS_IF([test -f "$ophis_elib/libvendor-hash.a"],
+        [OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libvendor-hash.a"])
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS -lstdc++ -lm -lpthread"
+    ])
+  have_ophis_engine=yes
+])
+AC_SUBST([OPHIS_WITH_ENGINE], [$with_ophis_engine])
+
+dnl --without-ophis-workbench leaves the ophis.workbench package and its tests
+dnl out of the installed library; the source and build trees keep them.
+AC_MSG_CHECKING([for --with-ophis-workbench])
+AC_ARG_WITH([ophis-workbench],
+  [AS_HELP_STRING([--without-ophis-workbench],
+    [leave the ophis.workbench package and its tests out of the install; an
+     import of it then raises an ImportError saying so (default is with)])],
+  [], [with_ophis_workbench=yes])
+AS_CASE([$with_ophis_workbench],
+  [yes|no], [],
+  [AC_MSG_ERROR([--with-ophis-workbench takes yes or no, not '$with_ophis_workbench'])])
+AC_MSG_RESULT([$with_ophis_workbench])
+AC_SUBST([OPHIS_WITH_WORKBENCH], [$with_ophis_workbench])
+
+PY_STDLIB_MOD([_ophis_llm], [], [test "$have_ophis_engine" = yes],
+  [$OPHIS_ENGINE_CFLAGS], [$OPHIS_ENGINE_LIBS])
+
 dnl test modules
 PY_STDLIB_MOD([_testcapi],
     [test "$TEST_MODULES" = yes],

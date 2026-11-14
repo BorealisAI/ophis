@@ -170,13 +170,14 @@ WHEEL_PKG_DIR=	@WHEEL_PKG_DIR@
 BINLIBDEST=	@BINLIBDEST@
 LIBDEST=	$(SCRIPTDIR)/python$(VERSION)$(ABI_THREAD)
 
-# Tools/ophis/build.sh --without-workbench leaves this marker; `make install
-# OPHIS_WITHOUT_WORKBENCH=1` does the same for one install. The developer's build
-# tree and the source always keep the package; only the installed copy omits it.
-OPHIS_WITHOUT_WORKBENCH=	$(if $(wildcard $(srcdir)/_ophis_engine/without-workbench),1)
-# The switch is on for any value but empty or 0.
-OPHIS_WITHOUT_WORKBENCH_ON=	$(if $(filter-out 0,$(strip $(OPHIS_WITHOUT_WORKBENCH))),1)
-OPHIS_SKIP_WORKBENCH=	if test -n "$(OPHIS_WITHOUT_WORKBENCH_ON)"; then case $$d in ophis/workbench|test/test_ophis/workbench) continue;; esac; fi
+# ./configure --without-ophis-workbench (Tools/ophis/build.sh --without-workbench)
+# leaves ophis.workbench and its tests out of the installed library. The
+# developer's build tree and the source always keep the package; only the
+# installed copy omits it.
+OPHIS_WITH_WORKBENCH=	@OPHIS_WITH_WORKBENCH@
+# The prefix given to --with-ophis-engine, or "no".
+OPHIS_WITH_ENGINE=	@OPHIS_WITH_ENGINE@
+OPHIS_SKIP_WORKBENCH=	if test "$(OPHIS_WITH_WORKBENCH)" = no; then case $$d in ophis/workbench|test/test_ophis/workbench) continue;; esac; fi
 INCLUDEPY=	$(INCLUDEDIR)/python$(LDVERSION)
 CONFINCLUDEPY=	$(CONFINCLUDEDIR)/python$(LDVERSION)
 
@@ -2822,15 +2823,15 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 			esac; \
 		done; \
 	done
-	@ # Tools/ophis/build.sh --without-workbench: the install has no ophis.workbench
+	@ # ./configure --without-ophis-workbench: the install has no ophis.workbench
 	@ # package and no tests for it; importing it says so. A package left by an earlier
 	@ # install would shadow the stub, so those two directories (and only those) go.
-	@if test -n "$(LIBDEST)" && test -n "$(OPHIS_WITHOUT_WORKBENCH_ON)"; then \
+	@if test -n "$(LIBDEST)" && test "$(OPHIS_WITH_WORKBENCH)" = no; then \
 		echo "Leaving ophis.workbench out of the install"; \
 		rm -rf "$(DESTDIR)$(LIBDEST)/ophis/workbench" "$(DESTDIR)$(LIBDEST)/test/test_ophis/workbench"; \
 		$(INSTALL_DATA) $(srcdir)/Tools/ophis/workbench_absent.py $(DESTDIR)$(LIBDEST)/ophis/workbench.py; \
 	elif test -n "$(LIBDEST)" && test -f "$(DESTDIR)$(LIBDEST)/ophis/workbench.py" \
-	     && grep -q "build.sh --without-workbench" "$(DESTDIR)$(LIBDEST)/ophis/workbench.py"; then \
+	     && grep -q "ophis.workbench is not part of this Python" "$(DESTDIR)$(LIBDEST)/ophis/workbench.py"; then \
 		echo "Removing the stub left by an earlier install without the workbench"; \
 		rm -f "$(DESTDIR)$(LIBDEST)/ophis/workbench.py"; \
 	fi

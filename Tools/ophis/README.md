@@ -16,10 +16,37 @@ Run `Tools/ophis/build.sh` from anywhere. It does these things, in order:
    `PATH`, the script installs it with `pip` into `_ophis_engine/tools/`; this
    is the only time the build needs `pip`, and CMake is needed at build time
    only, never to run Ophis.
-3. Writes the extension module `_ophis_llm` into `Modules/Setup.local`, with
-   the engine's include paths and libraries. (`configure.ac` is not changed.)
-4. Configures a release build with the Homebrew OpenSSL and xz paths, builds,
-   regenerates the parser, keyword list and opcode tables, and builds again.
+3. Gathers the engine's headers and static libraries into one prefix,
+   `_ophis_engine/dist/include` and `_ophis_engine/dist/lib`.
+4. Runs `./configure --with-ophis-engine=_ophis_engine/dist` (plus
+   `--without-ophis-workbench` if you passed `--without-workbench`) for a
+   release build with the Homebrew OpenSSL and xz paths, builds, regenerates
+   the parser, keyword list and opcode tables, and builds again.
+
+`build.sh` is a convenience: it fetches and builds the engine, then calls
+`configure`. The two switches are ordinary `configure` options, so you can
+also run `Tools/ophis/build.sh --engine-only` once and configure by hand:
+
+    ./configure --with-ophis-engine=$PWD/_ophis_engine/dist
+    ./configure --with-ophis-engine=PREFIX --without-ophis-workbench
+
+- `--with-ophis-engine=PREFIX`: build `_ophis_llm`, linking the static llama.cpp
+  libraries under `PREFIX/lib` (headers in `PREFIX/include`). `configure`
+  checks the prefix and stops with a message naming what is missing. Without
+  the option, or with `--without-ophis-engine`, `_ophis_llm` is not built and
+  everything else is. The macOS link line is tested; the line for other
+  platforms is a generic equivalent that has not been tested.
+- `--without-ophis-workbench`: the install leaves out `ophis.workbench` and its
+  tests (see below). The default is with.
+
+`./configure --help` lists both, and `sysconfig.get_config_var("OPHIS_WITH_ENGINE")`
+(the prefix, or `no`) and `sysconfig.get_config_var("OPHIS_WITH_WORKBENCH")`
+(`yes` or `no`) report them.
+
+If a tree was built with an earlier `build.sh` (which wrote the module into
+`Modules/Setup.local`), the next `build.sh` run removes that block; if you
+configure by hand, delete the block from `Modules/Setup.local` yourself, or
+the module is declared twice.
 
 The result is one extension module with the engine inside it; it depends only
 on macOS system frameworks. A plain `./configure && make` without the engine
@@ -128,12 +155,12 @@ The workbench can be ruled out of a deployment:
   does not protect against arbitrary code already running in the process, which
   can replace Python-level objects.
 - `python -X ophis_disable_workbench`: the same.
-- `Tools/ophis/build.sh --without-workbench`: the installed distribution has no
+- `./configure --without-ophis-workbench` (`Tools/ophis/build.sh
+  --without-workbench` passes it): the installed distribution has no
   `ophis.workbench` package and no tests for it, and importing it raises an
-  `ImportError` that says so. The option leaves a marker,
-  `_ophis_engine/without-workbench`, that `make install` reads (a build without
-  the option removes it); `make install OPHIS_WITHOUT_WORKBENCH=1` does the same
-  for one install. The source tree and the build tree always keep the package.
+  `ImportError` that says so. The choice is fixed when you run `configure`
+  (re-run it and `make install` to change it). The source tree and the build
+  tree always keep the package.
 
 The socket is `OPHIS_WORKBENCH_SOCKET`, else `.ophis/workbench.sock` under the
 directory the workbench was enabled in. A Unix socket path is limited to about

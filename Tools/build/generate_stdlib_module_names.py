@@ -50,14 +50,6 @@ ALLOW_TEST_MODULES = {
     'unittest',
 }
 
-# Extension modules of the Ophis fork that are built only when Tools/ophis/build.sh
-# has built the model engine (they are written to Modules/Setup.local, which is not
-# part of the source tree), so they cannot be discovered from Modules/Setup*.
-OPHIS_EXTENSIONS = {
-    '_ophis_llm',
-}
-
-
 # Built-in modules
 def list_builtin_modules(names: set[str]) -> None:
     names |= set(sys.builtin_module_names)
@@ -117,7 +109,6 @@ def list_modules() -> set[str]:
 
     list_builtin_modules(names)
     list_modules_setup_extensions(names)
-    names |= OPHIS_EXTENSIONS
     list_packages(names)
     list_python_modules(names)
     list_frozen(names)

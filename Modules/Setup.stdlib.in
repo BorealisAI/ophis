@@ -156,6 +156,10 @@
 # needs -lcrypt
 @MODULE__HASHLIB_TRUE@_hashlib _hashopenssl.c
 
+# Ophis: the model engine (llama.cpp), linked statically from the prefix given
+# to ./configure --with-ophis-engine=PREFIX
+@MODULE__OPHIS_LLM_TRUE@_ophis_llm _ophis_llm.c
+
 # Linux: -luuid, BSD/AIX: libc's uuid_create()
 @MODULE__UUID_TRUE@_uuid _uuidmodule.c
 

@@ -38,7 +38,7 @@ each time the process is about to park, not once at import. The off switches:
 
   OPHIS_DISABLE_WORKBENCH=1      (honoured even under -E and -I: it fails safe)
   python -X ophis_disable_workbench
-  a build made with Tools/ophis/build.sh --without-workbench (this package is
+  a build made with ./configure --without-ophis-workbench (this package is
   then absent, and importing it raises ImportError saying so)
 
 channel.py, which does the socket work, never decides whether to park, and

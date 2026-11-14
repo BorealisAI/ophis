@@ -672,6 +672,10 @@ MODULE__TESTCLINIC_FALSE
 MODULE__TESTCLINIC_TRUE
 MODULE__TESTCAPI_FALSE
 MODULE__TESTCAPI_TRUE
+MODULE__OPHIS_LLM_FALSE
+MODULE__OPHIS_LLM_TRUE
+OPHIS_WITH_WORKBENCH
+OPHIS_WITH_ENGINE
 MODULE__HASHLIB_FALSE
 MODULE__HASHLIB_TRUE
 MODULE__SSL_FALSE
@@ -1140,6 +1144,8 @@ with_openssl_rpath
 with_ssl_default_suites
 with_builtin_hashlib_hashes
 enable_test_modules
+with_ophis_engine
+with_ophis_workbench
 '
       ac_precious_vars='build_alias
 host_alias
@@ -1964,6 +1970,15 @@ Optional Packages:
   --with-builtin-hashlib-hashes=md5,sha1,sha2,sha3,blake2
                           builtin hash modules, md5, sha1, sha2, sha3 (with
                           shake), blake2
+  --with-ophis-engine=PREFIX
+                          build the _ophis_llm extension module, linking the
+                          statically built llama.cpp engine under PREFIX
+                          (include/ and lib/); see Tools/ophis/build.sh
+                          (default is no)
+  --without-ophis-workbench
+                          leave the ophis.workbench package and its tests out
+                          of the install; an import of it then raises an
+                          ImportError saying so (default is with)
 
 Some influential environment variables:
   PKG_CONFIG  path to pkg-config utility
@@ -34211,6 +34226,194 @@ fi
 printf "%s\n" "$py_cv_module__hashlib" >&6; }
 
 
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for --with-ophis-engine" >&5
+printf %s "checking for --with-ophis-engine... " >&6; }
+
+# Check whether --with-ophis-engine was given.
+if test ${with_ophis_engine+y}
+then :
+  withval=$with_ophis_engine;
+else case e in #(
+  e) with_ophis_engine=no ;;
+esac
+fi
+
+case $with_ophis_engine in #(
+  no) :
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: no" >&5
+printf "%s\n" "no" >&6; } ;; #(
+  yes) :
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: yes" >&5
+printf "%s\n" "yes" >&6; }
+    as_fn_error $? "--with-ophis-engine needs the engine prefix: --with-ophis-engine=PREFIX" "$LINENO" 5 ;; #(
+  *) :
+    { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $with_ophis_engine" >&5
+printf "%s\n" "$with_ophis_engine" >&6; } ;;
+esac
+
+OPHIS_ENGINE_CFLAGS=
+OPHIS_ENGINE_LIBS=
+have_ophis_engine=no
+if test "x$with_ophis_engine" = xno
+then :
+
+else case e in #(
+  e)
+  case $with_ophis_engine in #(
+  /*) :
+     ;; #(
+  *) :
+
+        if test -d "$with_ophis_engine"
+then :
+  with_ophis_engine=`cd "$with_ophis_engine" && pwd`
+fi
+   ;;
+esac
+  if test -d "$with_ophis_engine"
+then :
+
+else case e in #(
+  e)
+    as_fn_error $? "--with-ophis-engine: $with_ophis_engine is not a directory" "$LINENO" 5 ;;
+esac
+fi
+  case $with_ophis_engine in #(
+  *" "*) :
+
+    as_fn_error $? "--with-ophis-engine: the prefix ($with_ophis_engine) contains whitespace, which module build lines cannot carry" "$LINENO" 5 ;; #(
+  *) :
+     ;;
+esac
+    ophis_engine_missing=
+  for ophis_h in llama.h ggml.h ggml-backend.h ggml-cpu.h gguf.h; do
+    if test -f "$with_ophis_engine/include/$ophis_h"
+then :
+
+else case e in #(
+  e) ophis_engine_missing="$ophis_engine_missing include/$ophis_h" ;;
+esac
+fi
+  done
+  ophis_engine_libs="libllama.a libggml.a libggml-cpu.a libggml-base.a"
+  case $ac_sys_system in #(
+  Darwin*) :
+    ophis_engine_libs="$ophis_engine_libs libggml-metal.a libggml-blas.a" ;; #(
+  *) :
+     ;;
+esac
+  for ophis_l in $ophis_engine_libs; do
+    if test -f "$with_ophis_engine/lib/$ophis_l"
+then :
+
+else case e in #(
+  e) ophis_engine_missing="$ophis_engine_missing lib/$ophis_l" ;;
+esac
+fi
+  done
+  if test -n "$ophis_engine_missing"
+then :
+
+    as_fn_error $? "--with-ophis-engine: $with_ophis_engine does not hold a built llama.cpp engine; missing:$ophis_engine_missing
+(Tools/ophis/build.sh --engine-only builds one into _ophis_engine/dist)" "$LINENO" 5
+fi
+
+      ophis_elib="$with_ophis_engine/lib"
+  OPHIS_ENGINE_CFLAGS="-I$with_ophis_engine/include"
+  case $ac_sys_system in #(
+  Darwin*) :
+
+            OPHIS_ENGINE_LIBS="-Wl,-force_load,$ophis_elib/libggml.a $ophis_elib/libllama.a"
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libggml-metal.a $ophis_elib/libggml-blas.a"
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libggml-cpu.a $ophis_elib/libggml-base.a"
+      if test -f "$ophis_elib/libvendor-hash.a"
+then :
+  OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libvendor-hash.a"
+fi
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS -framework Metal -framework MetalKit -framework Foundation -framework Accelerate -lc++"
+     ;; #(
+  *) :
+
+                        OPHIS_ENGINE_LIBS="-Wl,--whole-archive $ophis_elib/libggml.a -Wl,--no-whole-archive $ophis_elib/libllama.a"
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libggml-cpu.a $ophis_elib/libggml-base.a"
+      if test -f "$ophis_elib/libvendor-hash.a"
+then :
+  OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS $ophis_elib/libvendor-hash.a"
+fi
+      OPHIS_ENGINE_LIBS="$OPHIS_ENGINE_LIBS -lstdc++ -lm -lpthread"
+     ;;
+esac
+  have_ophis_engine=yes
+ ;;
+esac
+fi
+OPHIS_WITH_ENGINE=$with_ophis_engine
+
+
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for --with-ophis-workbench" >&5
+printf %s "checking for --with-ophis-workbench... " >&6; }
+
+# Check whether --with-ophis-workbench was given.
+if test ${with_ophis_workbench+y}
+then :
+  withval=$with_ophis_workbench;
+else case e in #(
+  e) with_ophis_workbench=yes ;;
+esac
+fi
+
+case $with_ophis_workbench in #(
+  yes|no) :
+     ;; #(
+  *) :
+    as_fn_error $? "--with-ophis-workbench takes yes or no, not '$with_ophis_workbench'" "$LINENO" 5 ;;
+esac
+{ printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $with_ophis_workbench" >&5
+printf "%s\n" "$with_ophis_workbench" >&6; }
+OPHIS_WITH_WORKBENCH=$with_ophis_workbench
+
+
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for stdlib extension module _ophis_llm" >&5
+printf %s "checking for stdlib extension module _ophis_llm... " >&6; }
+        if test "$py_cv_module__ophis_llm" != "n/a"
+then :
+
+    if true
+then :
+  if test "$have_ophis_engine" = yes
+then :
+  py_cv_module__ophis_llm=yes
+else case e in #(
+  e) py_cv_module__ophis_llm=missing ;;
+esac
+fi
+else case e in #(
+  e) py_cv_module__ophis_llm=disabled ;;
+esac
+fi
+
+fi
+  as_fn_append MODULE_BLOCK "MODULE__OPHIS_LLM_STATE=$py_cv_module__ophis_llm$as_nl"
+  if test "x$py_cv_module__ophis_llm" = xyes
+then :
+
+    as_fn_append MODULE_BLOCK "MODULE__OPHIS_LLM_CFLAGS=$OPHIS_ENGINE_CFLAGS$as_nl"
+    as_fn_append MODULE_BLOCK "MODULE__OPHIS_LLM_LDFLAGS=$OPHIS_ENGINE_LIBS$as_nl"
+
+fi
+   if test "$py_cv_module__ophis_llm" = yes; then
+  MODULE__OPHIS_LLM_TRUE=
+  MODULE__OPHIS_LLM_FALSE='#'
+else
+  MODULE__OPHIS_LLM_TRUE='#'
+  MODULE__OPHIS_LLM_FALSE=
+fi
+
+  { printf "%s\n" "$as_me:${as_lineno-$LINENO}: result: $py_cv_module__ophis_llm" >&5
+printf "%s\n" "$py_cv_module__ophis_llm" >&6; }
+
+
 
   { printf "%s\n" "$as_me:${as_lineno-$LINENO}: checking for stdlib extension module _testcapi" >&5
 printf %s "checking for stdlib extension module _testcapi... " >&6; }
@@ -35172,6 +35375,10 @@ Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${MODULE__HASHLIB_TRUE}" && test -z "${MODULE__HASHLIB_FALSE}"; then
   as_fn_error $? "conditional \"MODULE__HASHLIB\" was never defined.
+Usually this means the macro was only invoked conditionally." "$LINENO" 5
+fi
+if test -z "${MODULE__OPHIS_LLM_TRUE}" && test -z "${MODULE__OPHIS_LLM_FALSE}"; then
+  as_fn_error $? "conditional \"MODULE__OPHIS_LLM\" was never defined.
 Usually this means the macro was only invoked conditionally." "$LINENO" 5
 fi
 if test -z "${MODULE__TESTCAPI_TRUE}" && test -z "${MODULE__TESTCAPI_FALSE}"; then
