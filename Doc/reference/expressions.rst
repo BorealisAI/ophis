@@ -2179,7 +2179,7 @@ Conditional expressions
 
 .. productionlist:: python-grammar
    conditional_expression: `or_test` ["if" `or_test` "else" `expression`]
-   expression: `conditional_expression` | `lambda_expr`
+   expression: `conditional_expression` | `lambda_expr` | `posit_expr`
 
 A conditional expression (sometimes called a "ternary operator") is an
 alternative to the if-else statement. As it is an expression, it returns a value
@@ -2219,6 +2219,97 @@ object.  The unnamed object behaves like a function object defined with:
 See section :ref:`function` for the syntax of parameter lists.  Note that
 functions created with lambda expressions cannot contain statements or
 annotations.
+
+
+.. _posit:
+.. _given:
+
+Posit expressions
+=================
+
+.. index::
+   single: posit (soft keyword)
+   single: given (soft keyword)
+   pair: posit; expression
+   pair: given; clause
+
+*Ophis distribution only.*  Posit expressions are not part of upstream
+Python; see :ref:`using-ophis`.
+
+.. productionlist:: python-grammar
+   posit_expr: "posit" `strings` ["given" `expression` ("," `expression`)*]
+
+A posit expression asks the Ophis runtime for a value that is described in
+words.  The string, called the *intent*, says what the value should be.  The
+optional ``given`` clause lists *premises*: expressions whose values the
+runtime may use when it decides.
+
+``posit`` and ``given`` are :ref:`soft keywords <soft-keywords>`.  The parser
+recognizes a posit expression only where the name ``posit`` is immediately
+followed by a string literal, a combination that is not otherwise valid.
+``given`` is a keyword only after the intent.  Everywhere else both are
+ordinary identifiers, so code that uses them as names is unaffected.  The
+intent is one or more string literals, which are concatenated as described in
+:ref:`string-concatenation`, and may include an f-string.
+
+A posit expression is an :token:`~python-grammar:expression`.  It may be used
+wherever an expression is allowed, such as the right-hand side of an
+assignment, a ``return`` statement, an argument of a call or an element of a
+display.  It is not an operand of an operator, and it cannot be the first part
+of a conditional expression, so it must be enclosed in parentheses in those
+places: ``1 + (posit "a rate")`` and ``(posit "a rate") if flag else 0``.  The
+premises of a ``given`` clause are separated by commas, and the list ends only
+where an expression cannot continue.  In ``f(posit "a rate" given a, b)``
+both ``a`` and ``b`` are premises and the call has one argument.  To end the
+list earlier, enclose the posit expression in parentheses.
+
+When the expression is evaluated, the intent is evaluated first, then the
+premises from left to right.  The intent must be a :class:`str`; otherwise a
+:exc:`TypeError` is raised.  Each premise gets a name, which the runtime uses
+to label the value: the identifier if the premise is a plain name, the
+attribute name if it is an attribute reference (the name of ``self.customer``
+is ``customer``), and otherwise ``given_`` followed by the position of the
+premise in the list, counted from zero.
+
+The expression then calls the *resolver* that is registered with the
+interpreter, with the intent, the premises as pairs of name and value, the
+frame in which the expression is evaluated, and the contract, if there is one
+(see below).  The value that the resolver returns is the value of the
+expression.  The expression has no value of its own to fall back on: if the
+resolver raises an exception, the exception propagates.
+
+The expression is evaluated every time control reaches it, and every
+evaluation calls the resolver again.  To keep the value, bind it to a name; to
+get a new value each time, evaluate the expression again, for example in a
+loop.
+
+If no resolver is registered, the interpreter tries to import the
+:mod:`ophis` package, which registers the default one.  If there is still none,
+:exc:`RuntimeError` is raised.  The default resolver can be *sealed*, in which
+case it raises :exc:`!ophis.substrate.volition.SealedVolitionError` instead of
+asking the model, unless a recorded resolution is available to replay.  See
+:ref:`ophis-posit`.
+
+.. index:: pair: annotated assignment; contract
+
+If a posit expression is the whole value of an annotated assignment, as in::
+
+   rate: float = posit "a sales tax rate for the state" given state
+
+the annotation is passed to the resolver as the *contract*, a condition that
+the value must satisfy.  The annotation is evaluated each time the expression
+is evaluated, also in a function, where the annotation of a local variable is
+not otherwise evaluated.  This applies to any target that an annotated
+assignment allows.  It does not apply to an ordinary assignment, so
+``rate = posit "..."`` has no contract.
+
+The compiler turns a posit expression into a call of a built-in function of
+the interpreter, whose name begins and ends with two underscores and is
+reserved for this purpose, with the intent, a tuple of the names, a tuple of
+the values and, for a contract, the annotation.  No new node type or bytecode
+is involved.  The :mod:`ast` module therefore shows a posit expression as a
+:class:`ast.Call`, and every posit expression of a module can be found by
+walking its tree.
 
 
 .. _exprlists:
