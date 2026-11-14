@@ -1182,21 +1182,28 @@ CPython.  See :ref:`using-ophis`.
 .. option:: --with-ophis-engine=PREFIX
 
    Build the extension module :mod:`!_ophis_llm`, which holds the model
-   engine, using the engine that is installed under *PREFIX*.  ``configure``
-   checks that *PREFIX* contains the engine's headers and its static
-   libraries, and enables the module through the usual machinery for optional
-   modules of the standard library.  The engine is linked into the module
-   statically, so that the module depends on nothing but the system.
+   engine, using the engine that is installed under *PREFIX*.  *PREFIX* must be
+   a directory that contains the engine's headers in :file:`include/` and its
+   static libraries in :file:`lib/`.  ``configure`` checks for each of them,
+   and enables the module through the usual machinery for optional modules of
+   the standard library.  The engine is linked into the module statically, so
+   that the module depends on nothing but the system.
 
    Without this option, or with :option:`!--without-ophis-engine`, the module
    is not built, and the rest of Python is built as usual.  The package
    :mod:`!ophis` can still be imported, but nothing that needs the model can
-   run.  If *PREFIX* does not contain the engine, ``configure`` stops with an
-   error that names what is missing.
+   run.  ``configure`` stops with an error if the option is given without a
+   value, if *PREFIX* is not a directory or contains whitespace, or if a header
+   or library is missing, in which case the message lists what is missing.
 
-   The script :file:`Tools/ophis/build.sh` fetches the engine, builds it, and
-   passes this option to ``configure``; use it when the engine is not already
-   built.
+   The link line for macOS, with the Metal and Accelerate backends, is the one
+   that has been used and checked.  On other platforms ``configure`` links the
+   engine's CPU backend with a generic command line, which has not been tested.
+
+   The script :file:`Tools/ophis/build.sh` fetches the engine, builds it into
+   :file:`_ophis_engine/dist` (the layout above), and passes that directory to
+   this option.  ``Tools/ophis/build.sh --engine-only`` builds the engine and
+   stops.
 
 .. option:: --without-ophis-workbench
 
