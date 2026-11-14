@@ -676,6 +676,35 @@ Miscellaneous options
 
      .. versionadded:: 3.14
 
+   * :samp:`-X ophis_smart_errors[={0,1}]` installs the exception hook that
+     explains uncaught exceptions at startup.  *Ophis distribution only.*  See
+     :ref:`ophis-startup-switches` and :envvar:`OPHIS_SMART_ERRORS`.
+
+   * :samp:`-X ophis_live_heal[={0,1}]` installs the model-backed handler that
+     resolves failing operations that would otherwise go uncaught, at startup.
+     *Ophis distribution only.*  See :ref:`ophis-startup-switches` and
+     :envvar:`OPHIS_LIVE_HEAL`.
+
+   * :samp:`-X ophis_workbench[={0,1}]` installs the hook for
+     :func:`breakpoint` and the failure handler of the workbench at startup.
+     *Ophis distribution only.*  See :ref:`ophis-startup-switches` and
+     :envvar:`OPHIS_WORKBENCH`.
+
+   * ``-X ophis_disable_workbench`` makes the workbench impossible to enable.
+     *Ophis distribution only.*  Any value except an empty one, ``0``,
+     ``false``, ``no`` and ``off`` has this effect, and so does no value.  See
+     :ref:`ophis-startup-switches` and :envvar:`OPHIS_DISABLE_WORKBENCH`.
+
+   * :samp:`-X ophis_brain={SPEC}`, ``-X ophis_sealed``,
+     :samp:`-X ophis_model={PATH}`, :samp:`-X ophis_models_dir={DIR}`,
+     ``-X ophis_persist``, :samp:`-X ophis_workbench_wait={MODE}`,
+     :samp:`-X ophis_workbench_timeout={SECONDS}`,
+     :samp:`-X ophis_workbench_socket={PATH}`, ``-X ophis_workbench_failures``
+     and ``-X ophis_workbench_breakpoint`` set the options of the Ophis
+     library.  *Ophis distribution only.*  Each is also read from the variable
+     of the same name in upper case, such as :envvar:`OPHIS_BRAIN`, unless
+     :option:`-E` or :option:`-I` is given.  See :ref:`ophis-envvars`.
+
    It also allows passing arbitrary values and retrieving them through the
    :data:`sys._xoptions` dictionary.
 
@@ -1325,6 +1354,203 @@ conflict.
    See also the :option:`-X tlbc <-X>` command-line option.
 
    .. versionadded:: 3.14
+
+.. _ophis-envvars:
+
+Ophis variables
+~~~~~~~~~~~~~~~
+
+*Ophis distribution only.*  These variables are read by the Ophis distribution
+(see :ref:`using-ophis`).  Their names begin with ``OPHIS_`` and not with
+``PYTHON``.  Every one of them has a command-line option of the same name in
+lower case, :samp:`-X ophis_{name}`.
+
+.. _ophis-startup-switches:
+
+Startup switches
+^^^^^^^^^^^^^^^^
+
+Four variables are part of the interpreter's configuration, like
+:option:`-X faulthandler <-X>`.  They are read once, when the interpreter
+starts, and are stored in the :c:member:`PyConfig.ophis_smart_errors`,
+:c:member:`~PyConfig.ophis_live_heal`, :c:member:`~PyConfig.ophis_workbench`
+and :c:member:`~PyConfig.ophis_disable_workbench` members.  They cannot be
+changed afterwards: assigning to :data:`os.environ` has no effect on them.  A
+program can read them, but not write them, through :data:`sys._ophis_config`.
+
+The first three are *enabling* switches.  Their value is one of ``1``,
+``true``, ``yes`` and ``on``, which switch the feature on, or ``0``, ``false``,
+``no`` and ``off``, which leave it off, in any combination of upper and lower
+case and with blanks around the value.  A variable that is unset or empty means
+off.  An option given with no value (``-X ophis_workbench``) means on.  If both
+the option and the variable are present, the option is used.  Any other value is
+an error at startup.  The interpreter prints a message that shows the value
+(at most 40 characters of it, with characters that cannot be printed shown as
+``?``) and does not start::
+
+   $ OPHIS_SMART_ERRORS=maybe python -c pass
+   Fatal Python error: ophis_invalid_value: OPHIS_SMART_ERRORS=maybe: invalid value (expected 1, true, yes, on, 0, false, no or off)
+
+Under :option:`-E` and :option:`-I`, the three variables are ignored.  The
+:option:`-X` options are not, because they are on the command line.
+
+.. envvar:: OPHIS_SMART_ERRORS
+
+   If it is on, an exception that is not caught is printed as usual, and then
+   explained by the model, and the process exits.  This is done by
+   :func:`!ophis.harness.apps.smart_errors.install_excepthook`, which replaces
+   :func:`sys.excepthook`.  The model is not loaded until the first uncaught
+   exception.
+
+   See also the :option:`-X ophis_smart_errors <-X>` command-line option.
+
+.. envvar:: OPHIS_LIVE_HEAL
+
+   If it is on, a handler is installed that asks the model for a value when an
+   operation fails and nothing in the program would catch the failure.  The
+   program then continues with that value.  See :ref:`ophis-live-heal`.  The
+   model is not loaded until such a failure occurs.
+
+   See also the :option:`-X ophis_live_heal <-X>` command-line option.
+
+.. envvar:: OPHIS_WORKBENCH
+
+   If it is on, the hook for :func:`breakpoint` and the failure handler of the
+   workbench are installed.  Nothing listens and nothing is started: the
+   process connects to the tool of the operator only when it parks.  See
+   :ref:`ophis-workbench`.
+
+   See also the :option:`-X ophis_workbench <-X>` command-line option.
+
+.. envvar:: OPHIS_DISABLE_WORKBENCH
+
+   If it is set to anything other than an empty string, ``0``, ``false``, ``no``
+   or ``off`` (in any case, with blanks ignored), the workbench cannot be
+   enabled by any means, and a process never parks or connects, whatever else is
+   set.  Unlike the other variables, an unusual value is never an error:
+   ``OPHIS_DISABLE_WORKBENCH=maybe`` disables the workbench.  If the variable
+   and the option :option:`-X ophis_disable_workbench <-X>` disagree, the
+   workbench is disabled.
+
+   This switch fails safe, and so it is read even if :option:`-E` or
+   :option:`-I` is given, so that these cannot be used to turn the protection
+   off.  This is a deliberate difference from
+   :envvar:`PYTHON_DISABLE_REMOTE_DEBUG`.  The one place where it is ignored is
+   a configuration made by :c:func:`PyConfig_InitIsolatedConfig`, like every
+   other variable.
+
+When at least one of the three enabling switches is on, the interpreter imports
+the module :mod:`!ophis._startup` and calls its :func:`!activate` function once
+the main interpreter has finished starting, after :mod:`site` has been imported
+(or at the same point under :option:`-S`).  The program does not need to import
+:mod:`ophis`, and no :mod:`sitecustomize` module is involved.  Subinterpreters
+are not activated.  If a switch cannot be activated, one line is printed to
+standard error and startup continues; the other switches are still
+activated.  If the :mod:`!ophis` package cannot be found at all, as in the
+tools that are used to build the interpreter, nothing is printed.
+
+Library options
+^^^^^^^^^^^^^^^
+
+The other variables are read by the library when it uses them, through
+:func:`ophis.runtime.option` and :func:`ophis.runtime.flag`, and not at
+startup.  The sources, in order of precedence, are:
+
+1. A scoped override made in code with :func:`ophis.runtime.overriding`.
+2. The command-line option :samp:`-X ophis_{name}`.
+3. The variable :samp:`OPHIS_{NAME}`, unless the interpreter was started with
+   :option:`-E` or :option:`-I`.
+4. The default.
+
+For an option that is a flag, a bare ``-X ophis_name`` is on, and a value is on
+if it is ``1``, ``true``, ``yes`` or ``on`` (in any case, with blanks ignored);
+any other value is off, and is not an error.  An option that holds a string
+has no meaning without a value: a bare ``-X ophis_name`` raises
+:exc:`ophis.runtime.OptionError` where the option is read.
+
+.. envvar:: OPHIS_BRAIN
+
+   Which brain resolves :keyword:`posit` expressions.  Unset or empty selects
+   the default brain, which asks the model.  ``0`` seals the posit engine.
+   Otherwise the value is :samp:`{module}:{callable}`; the callable is called
+   with no arguments and returns the brain.  It is read when the first posit is
+   resolved.  See :ref:`ophis-posit`.
+
+   See also the :option:`-X ophis_brain <-X>` command-line option.
+
+.. envvar:: OPHIS_SEALED
+
+   A flag.  If it is on, no :keyword:`posit` expression asks the model; each
+   raises an error, unless a recorded resolution is replayed.  See
+   :ref:`ophis-posit`.
+
+   This switch fails safe, and so it is read even if :option:`-E` or
+   :option:`-I` is given.
+
+   See also the :option:`-X ophis_sealed <-X>` command-line option.
+
+.. envvar:: OPHIS_MODEL
+
+   The path of one model file, in GGUF format, to use in place of the default
+   file.  See :ref:`ophis-models`.
+
+   See also the :option:`-X ophis_model <-X>` command-line option.
+
+.. envvar:: OPHIS_MODELS_DIR
+
+   The directory that holds the model files, in place of the default
+   directory.  See :func:`ophis.models.models_dir`.
+
+   See also the :option:`-X ophis_models_dir <-X>` command-line option.
+
+.. envvar:: OPHIS_PERSIST
+
+   A flag.  If it is on, a verified fix may be written back to the source
+   file.  See :ref:`ophis-persist`.
+
+   See also the :option:`-X ophis_persist <-X>` command-line option.
+
+.. envvar:: OPHIS_WORKBENCH_SOCKET
+
+   The path of the socket of the tool that operates a parked process.  The
+   default is :file:`.ophis/workbench.sock` under the directory in which the
+   workbench was enabled.
+
+   See also the :option:`-X ophis_workbench_socket <-X>` command-line option.
+
+.. envvar:: OPHIS_WORKBENCH_WAIT
+
+   What a process does when it parks and no tool is listening on the socket.
+   With the default, ``connected``, a failure is declined at once, so that the
+   original exception is raised, and a breakpoint behaves as :func:`breakpoint`
+   does without the workbench.  With ``always``, the process keeps looking for
+   the tool, every quarter of a second: until the timeout of
+   :envvar:`OPHIS_WORKBENCH_TIMEOUT` for a failure, and without a limit for a
+   breakpoint.
+
+   See also the :option:`-X ophis_workbench_wait <-X>` command-line option.
+
+.. envvar:: OPHIS_WORKBENCH_TIMEOUT
+
+   The number of seconds that a parked failure waits to be released before the
+   original exception is raised.  The default is 300.
+
+   See also the :option:`-X ophis_workbench_timeout <-X>` command-line option.
+
+.. envvar:: OPHIS_WORKBENCH_FAILURES
+
+   A flag.  Whether enabling the workbench installs the failure handler.  On by
+   default.
+
+   See also the :option:`-X ophis_workbench_failures <-X>` command-line option.
+
+.. envvar:: OPHIS_WORKBENCH_BREAKPOINT
+
+   A flag.  Whether enabling the workbench installs the hook for
+   :func:`breakpoint`.  On by default.
+
+   See also the :option:`-X ophis_workbench_breakpoint <-X>` command-line
+   option.
 
 Debug-mode variables
 ~~~~~~~~~~~~~~~~~~~~

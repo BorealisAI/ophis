@@ -401,6 +401,22 @@ Configuration Options
      - :c:member:`module_search_paths <PyConfig.module_search_paths>`
      - ``list[str]``
      - Public
+   * - ``"ophis_disable_workbench"``
+     - :c:member:`ophis_disable_workbench <PyConfig.ophis_disable_workbench>`
+     - ``bool``
+     - Read-only
+   * - ``"ophis_live_heal"``
+     - :c:member:`ophis_live_heal <PyConfig.ophis_live_heal>`
+     - ``bool``
+     - Read-only
+   * - ``"ophis_smart_errors"``
+     - :c:member:`ophis_smart_errors <PyConfig.ophis_smart_errors>`
+     - ``bool``
+     - Read-only
+   * - ``"ophis_workbench"``
+     - :c:member:`ophis_workbench <PyConfig.ophis_workbench>`
+     - ``bool``
+     - Read-only
    * - ``"optimization_level"``
      - :c:member:`optimization_level <PyConfig.optimization_level>`
      - ``int``
@@ -1649,6 +1665,85 @@ PyConfig
       (``module_search_paths_set``).
 
       Part of the :ref:`Python Path Configuration <init-path-config>` output.
+
+   .. c:member:: int ophis_disable_workbench
+
+      If non-zero, the Ophis workbench cannot be enabled by any means.  The
+      workbench lets an operator outside the process answer for a parked
+      process.  *Ophis distribution only.*
+
+      Set to ``1`` by the :option:`-X ophis_disable_workbench <-X>` command line
+      option and by the :envvar:`OPHIS_DISABLE_WORKBENCH` environment
+      variable.  The variable fails safe: it is read even if
+      :c:member:`~PyConfig.use_environment` is ``0``, unless the configuration
+      was made by :c:func:`PyConfig_InitIsolatedConfig`.  If the option and the
+      variable disagree, the field is ``1``.
+
+      Default: ``0``.
+
+      Initialization normally sets the field.  A value that is not negative is
+      used as it is.
+
+      The field is also available, read-only, as the ``disable_workbench``
+      attribute of :data:`sys._ophis_config`.
+
+   .. c:member:: int ophis_live_heal
+
+      If non-zero, a model-backed handler is installed at startup that resolves
+      a failing operation with a value from the model, when nothing in the
+      program would catch the failure.  *Ophis distribution only.*
+
+      Set by the :option:`-X ophis_live_heal <-X>` command line option and by
+      the :envvar:`OPHIS_LIVE_HEAL` environment variable, read only if
+      :c:member:`~PyConfig.use_environment` is non-zero.  The option takes
+      precedence.  The value of either is one of ``1``, ``true``, ``yes``,
+      ``on``, ``0``, ``false``, ``no`` and ``off``, in any letter case; an
+      option with no value means on.  Any other value is a startup error.
+
+      Default: ``0``.  A value that is not negative is used as it is.
+
+      See also the ``live_heal`` attribute of :data:`sys._ophis_config`.
+
+   .. c:member:: int ophis_smart_errors
+
+      If non-zero, the Ophis exception hook is installed at startup, so that an
+      uncaught exception is explained in plain language.  *Ophis distribution
+      only.*
+
+      Set by the :option:`-X ophis_smart_errors <-X>` command line option and by
+      the :envvar:`OPHIS_SMART_ERRORS` environment variable, with the same rules
+      as :c:member:`~PyConfig.ophis_live_heal`.
+
+      Default: ``0``.
+
+      See also the ``smart_errors`` attribute of :data:`sys._ophis_config`.
+
+   .. c:member:: int ophis_workbench
+
+      If non-zero, the hook for :func:`breakpoint` and the failure handler of
+      the Ophis workbench are installed at startup.  Nothing listens and no
+      thread starts; the process connects to the tool of the operator only when
+      it parks.  *Ophis distribution only.*
+
+      Set by the :option:`-X ophis_workbench <-X>` command line option and by
+      the :envvar:`OPHIS_WORKBENCH` environment variable, with the same rules
+      as :c:member:`~PyConfig.ophis_live_heal`.
+
+      Default: ``0``.
+
+      See also the ``workbench`` attribute of :data:`sys._ophis_config`, and
+      :c:member:`~PyConfig.ophis_disable_workbench`.
+
+   When any of :c:member:`~PyConfig.ophis_smart_errors`,
+   :c:member:`~PyConfig.ophis_live_heal` and
+   :c:member:`~PyConfig.ophis_workbench` is non-zero, the interpreter activates
+   the switches once the main interpreter has started and :mod:`site` has been
+   imported, by importing the module :mod:`!ophis._startup` and calling its
+   :func:`!activate` function.  If the :mod:`!ophis` package cannot be found,
+   nothing happens; any other failure is reported on ``stderr`` and startup
+   goes on.  Subinterpreters are not activated.  See
+   :ref:`ophis-startup-switches` for the rules that read the command line and
+   the environment.
 
    .. c:member:: int optimization_level
 

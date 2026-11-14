@@ -1171,6 +1171,45 @@ See :source:`iOS/README.rst`.
    Specify the name for the framework (default: ``Python``).
 
 
+.. _ophis-configure:
+
+Ophis options
+-------------
+
+*Ophis distribution only.*  These options exist only in the Ophis fork of
+CPython.  See :ref:`using-ophis`.
+
+.. option:: --with-ophis-engine=PREFIX
+
+   Build the extension module :mod:`!_ophis_llm`, which holds the model
+   engine, using the engine that is installed under *PREFIX*.  ``configure``
+   checks that *PREFIX* contains the engine's headers and its static
+   libraries, and enables the module through the usual machinery for optional
+   modules of the standard library.  The engine is linked into the module
+   statically, so that the module depends on nothing but the system.
+
+   Without this option, or with :option:`!--without-ophis-engine`, the module
+   is not built, and the rest of Python is built as usual.  The package
+   :mod:`!ophis` can still be imported, but nothing that needs the model can
+   run.  If *PREFIX* does not contain the engine, ``configure`` stops with an
+   error that names what is missing.
+
+   The script :file:`Tools/ophis/build.sh` fetches the engine, builds it, and
+   passes this option to ``configure``; use it when the engine is not already
+   built.
+
+.. option:: --without-ophis-workbench
+
+   Leave the workbench out of the installation.  The package
+   :mod:`!ophis.workbench` and its tests are not installed, and a small stub
+   module takes its place, so that importing :mod:`!ophis.workbench` raises
+   :exc:`ImportError` with a message that says that the workbench is not part
+   of this Python.  The workbench is installed by default.
+
+   The source tree and the build tree keep the package.  This option is one of
+   the three ways to rule the workbench out; see :ref:`ophis-workbench`.
+
+
 Cross Compiling Options
 -----------------------
 
