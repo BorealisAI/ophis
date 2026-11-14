@@ -19,21 +19,25 @@ def _models_dir_in_subprocess(cwd, **env_vars):
     )
     return result.stdout.strip()
 
-needs_model = unittest.skipIf(
-    not default_model_path().exists(), "no model downloaded"
-)
-
-
 class ModelTests(OphisTestCase):
     @requires_models
-    @needs_model
     def test_local_model_chats(self):
-        model = LocalModel(default_model_path())
+        model = LocalModel(default_model_path(), n_ctx=2048)
+        self.addCleanup(model.close)
         reply = model.chat(
             [{"role": "user", "content": "Reply with exactly one word: pong"}],
             max_tokens=10,
         )
         self.assertIn("pong", reply.lower())
+
+    def test_the_default_model_is_gemma(self):
+        self.setenv("OPHIS_MODEL", "")
+        self.assertEqual(default_model_path().name, "gemma-4-12b-it-Q4_K_M.gguf")
+
+    def test_local_model_without_weights_names_the_setup_command(self):
+        from ophis.models import ModelNotInstalled
+        with self.assertRaisesRegex(ModelNotInstalled, "python -m ophis.setup"):
+            LocalModel(self.tmp_path / "missing.gguf")
 
     def test_default_model_path_env_override(self):
         self.setenv("OPHIS_MODEL", "/tmp/x.gguf")

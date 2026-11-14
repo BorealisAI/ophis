@@ -167,7 +167,7 @@ class BrainConfigTests(OphisTestCase):
     # -----------------------------------------------------------------------
 
     def test_lazy_local_brain_construction_does_not_import_heavy_deps(self):
-        # Constructing it directly must be cheap -- no model, no llama_cpp.
+        # Constructing it directly must be cheap -- no model, no engine.
         brain = volition.LazyLocalBrain()
         self.assertEqual(brain.name, "lazy-local")
         self.assertIsNone(brain._brain)

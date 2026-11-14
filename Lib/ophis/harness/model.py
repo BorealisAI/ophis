@@ -7,11 +7,8 @@ import re
 from dataclasses import dataclass
 from typing import Protocol
 
-_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
-_THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 # Gemma-4 emits calls as `<|tool_call>call:NAME{k:v, k2:v2}<tool_call|>`
-# (string values wrapped in the `<|"|>` quote token), which llama-cpp does
-# not parse into `tool_calls` -- we parse this format ourselves.
+# (string values wrapped in the `<|"|>` quote token); we parse that format.
 # Gemma is inconsistent about wrappers/separators around the call: seen
 # `call:NAME{...}`, `call NAME{...}`, and `call NAME({...})`. Capture the
 # name and everything up to the close tag, then strip () / {} wrappers.
@@ -41,11 +38,9 @@ class Model(Protocol):
 def _to_chat_messages(messages: list[dict]) -> list[dict]:
     """Translate the harness's structured transcript into standard chat-format
     messages -- assistant turns carry REAL `tool_calls`, results are `tool`
-    role -- the shape both SmolLM3's and Gemma's templates expect, so the
-    model sees its OWN prior calls and can track progress. Without this,
-    prior calls arrive as plain assistant text and a structured-tool model
-    loops (the Gemma finding). Paired by call index (the loop is strictly one
-    tool per turn)."""
+    role -- the shape Gemma's prompt format expects, so the model sees its OWN
+    prior calls and can track progress. Without this, prior calls arrive as
+    plain assistant text and x"""
     out: list[dict] = []
     n = 0
     last_id = None
@@ -87,127 +82,32 @@ class ScriptedModel:
         return self.chat_reply
 
 
-def _close_llama_at_exit(llm) -> None:
-    """Free a llama.cpp model's Metal resources at interpreter shutdown, before
-    the C runtime frees the Metal device (else ggml-metal aborts the process at
-    exit, after the work is done). Registered via a weakref so it does NOT keep
-    the model alive: a model dropped during the run is gc'd and closed normally,
-    and only a still-live one (the cached runtime model) is closed here."""
-    import atexit
-    import weakref
-
-    ref = weakref.ref(llm)
-
-    def _close():
-        m = ref()
-        if m is not None:
-            try:
-                m.close()
-            except Exception:
-                pass
-
-    atexit.register(_close)
-
-
-def _llama_counter(llm):
-    """A real token counter over the model's own tokenizer, so the loop's
-    transcript budget is measured in the tokens the model will actually see
-    rather than the four-chars-per-token estimate. Counts against str(s):
-    tool results are stored raw (ints, dicts, lists)."""
-    def count(s: object) -> int:
-        text = str(s)
-        if not text:
-            return 1
-        return max(1, len(llm.tokenize(text.encode("utf-8", "replace"), add_bos=False, special=True)))
-    return count
-
-
-class SmolLM3Model:
-    """Real adapter over llama-cpp + SmolLM3-3B.
-
-    SmolLM3's GGUF chat template gates tools on an `xml_tools` variable and
-    emits calls as `<tool_call>{...}</tool_call>`. llama-cpp's generic
-    `create_chat_completion(tools=...)` passes `tools`, not `xml_tools`, so
-    the tools never reach the prompt (verified in Phase 0). We therefore
-    render the model's OWN chat template ourselves -- with `xml_tools`, and
-    reasoning OFF (`enable_thinking=False`; the loop supplies the multi-turn
-    reasoning) -- run a raw completion, and parse the tag. This adapter is
-    the only place that knows any of this."""
-
-    def __init__(self, model_path=None, n_ctx: int = 16384) -> None:
-        import datetime
-
-        import jinja2
-        from llama_cpp import Llama
-
-        from ophis.brains.model import SMOLLM3_3B
-
-        self._llm = Llama(model_path=str(model_path or SMOLLM3_3B),
-                          n_ctx=n_ctx, n_gpu_layers=-1, verbose=False)
-        self.context_window = n_ctx   # the loop sizes its transcript budget from this
-        self.count_tokens = _llama_counter(self._llm)
-        _close_llama_at_exit(self._llm)
-        env = jinja2.Environment(loader=jinja2.BaseLoader(), trim_blocks=True, lstrip_blocks=True)
-        env.filters["tojson"] = lambda x, **kw: json.dumps(x, **kw)
-        env.globals["strftime_now"] = lambda fmt: datetime.datetime.now().strftime(fmt)
-        env.globals["raise_exception"] = lambda m: (_ for _ in ()).throw(RuntimeError(m))
-        self._template = env.from_string(self._llm.metadata["tokenizer.chat_template"])
-
-    @staticmethod
-    def _parse_text(text: str) -> ModelStep:
-        text = _THINK.sub("", text).strip()   # drop any reasoning block
-        m = _TAG.search(text)
-        if m:
-            try:
-                obj = json.loads(m.group(1))
-                return ToolCall(obj["name"], obj.get("arguments", {}))
-            except (json.JSONDecodeError, KeyError, TypeError):
-                return FinalAnswer(text)   # malformed tool call -> treat as text, do not crash the run
-        return FinalAnswer(text)
-
-    def step(self, messages: list[dict], tool_specs: list[dict]) -> ModelStep:
-        xml_tools = [{"type": "function", "function": s} for s in tool_specs]
-        prompt = self._template.render(
-            messages=_to_chat_messages(messages), xml_tools=xml_tools, add_generation_prompt=True,
-            enable_thinking=False, bos_token="", eos_token="<|im_end|>",
-        )
-        out = self._llm.create_completion(prompt=prompt, max_tokens=768,
-                                          temperature=0.6, top_p=0.95, stop=["<|im_end|>"])
-        return self._parse_text(out["choices"][0]["text"])
-
-
 class GemmaModel:
-    """Real adapter over llama-cpp + Gemma-4-12B. Gemma's GGUF template keys
-    tools on the STANDARD `tools` variable, so llama-cpp's
-    `create_chat_completion(tools=...)` injects them into the prompt -- but
-    Gemma emits calls as `<|tool_call>call:NAME{...}<tool_call|>`, which
-    llama-cpp does not parse. So we use the native tools path and parse that
-    format ourselves. Same Model protocol; a pure model.py swap."""
+    """Gemma-4-12B, run by the engine inside this process. The prompt is
+    rendered by `ophis.gemma` (tools declared in Gemma's own format); Gemma
+    answers a tool call as `<|tool_call>call:NAME{...}<tool_call|>`, which we
+    parse ourselves. This adapter is the only place that knows any of this."""
 
     # 16k is the largest window that fits on a 24 GB Mac with this model:
     # measured 2026-09-09, the KV cache is ~2.9 GB at 8k, ~5.8 GB at 16k (12.4 GB
     # resident in total), and 32k fails with Metal out-of-memory.
     def __init__(self, model_path=None, n_ctx: int = 16384) -> None:
-        from pathlib import Path
+        from ophis.brains.model import default_model_path
+        from ophis.gemma import GemmaChat
 
-        from llama_cpp import Llama
-
-        from ophis.brains.model import GEMMA_12B
-
-        path = str(model_path or GEMMA_12B)
-        self._llm = Llama(model_path=path, n_ctx=n_ctx, n_gpu_layers=-1, verbose=False)
-        self.name = Path(path).stem
+        self._chat = GemmaChat(model_path or default_model_path(), n_ctx)
+        self.name = self._chat.name
         self.context_window = n_ctx   # the loop sizes its transcript budget from this
-        self.count_tokens = _llama_counter(self._llm)
-        _close_llama_at_exit(self._llm)
+        self.count_tokens = self._chat.count_tokens
 
     def chat(self, messages: list[dict], max_tokens: int = 1024, temperature: float = 0.4) -> str:
         """One-shot chat completion (no tools) -- the seam `posit`'s LLMBrain
         uses. The SAME instance thus serves BOTH `posit` (.chat) and the
         harness (.step): one set of weights for the whole runtime."""
-        out = self._llm.create_chat_completion(
-            messages=messages, max_tokens=max_tokens, temperature=temperature)
-        return out["choices"][0]["message"].get("content") or ""
+        return self._chat.complete(messages, max_tokens=max_tokens, temperature=temperature)
+
+    def close(self) -> None:
+        self._chat.close()
 
     @staticmethod
     def _coerce(v: str) -> object:
@@ -236,20 +136,6 @@ class GemmaModel:
 
     def step(self, messages: list[dict], tool_specs: list[dict]) -> ModelStep:
         tools = [{"type": "function", "function": s} for s in tool_specs]
-        out = self._llm.create_chat_completion(
-            messages=_to_chat_messages(messages), tools=tools, tool_choice="auto",
-            temperature=0.6, max_tokens=768,
-        )
-        msg = out["choices"][0]["message"]
-        # Prefer native tool_calls if a backend version populates them; today
-        # llama-cpp does not for Gemma, so we fall back to parsing the content.
-        calls = msg.get("tool_calls")
-        if calls:
-            try:
-                fn = calls[0]["function"]
-                args = fn.get("arguments")
-                args = json.loads(args) if isinstance(args, str) else (args or {})
-                return ToolCall(fn["name"], args)
-            except (json.JSONDecodeError, KeyError, TypeError):
-                pass
-        return self._parse_text(msg.get("content") or "")
+        text = self._chat.complete(_to_chat_messages(messages), tools=tools,
+                                   max_tokens=768, temperature=0.6)
+        return self._parse_text(text)

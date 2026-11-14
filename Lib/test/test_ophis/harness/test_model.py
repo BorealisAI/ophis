@@ -1,5 +1,5 @@
 from ophis.harness.model import (
-    ToolCall, FinalAnswer, ScriptedModel, SmolLM3Model, GemmaModel, _to_chat_messages,
+    ToolCall, FinalAnswer, ScriptedModel, GemmaModel, _to_chat_messages,
 )
 
 from test.test_ophis.support import OphisTestCase, requires_models
@@ -29,32 +29,6 @@ class ModelTests(OphisTestCase):
         self.assertEqual(s2, FinalAnswer("done"))
         self.assertEqual(len(m.calls), 2)
 
-    def test_parse_text_tagged_tool_call(self):
-        text = '<tool_call>{"name": "read_locals", "arguments": {"frame_index": 0}}</tool_call>'
-        self.assertEqual(SmolLM3Model._parse_text(text), ToolCall("read_locals", {"frame_index": 0}))
-
-    def test_parse_text_strips_a_think_block_before_the_tool_call(self):
-        text = '<think>let me read the frame first</think>\n<tool_call>{"name": "walk_stack", "arguments": {}}</tool_call>'
-        self.assertEqual(SmolLM3Model._parse_text(text), ToolCall("walk_stack", {}))
-
-    def test_parse_text_plain_content_is_a_final_answer(self):
-        self.assertEqual(
-            SmolLM3Model._parse_text("The cause is the default at line 50."),
-            FinalAnswer("The cause is the default at line 50."),
-        )
-
-    def test_parse_text_strips_think_from_a_final_answer(self):
-        self.assertEqual(
-            SmolLM3Model._parse_text("<think>hmm</think>\nThe answer is 42."),
-            FinalAnswer("The answer is 42."),
-        )
-
-    def test_smollm3_parse_degrades_on_malformed_tool_json(self):
-        # single-quoted "JSON" is invalid; the parser must return text, not raise.
-        text = "<tool_call>{'name': 'read_locals', 'arguments': {}}</tool_call>"
-        step = SmolLM3Model._parse_text(text)
-        self.assertIsInstance(step, FinalAnswer)
-
     def test_gemma_parse_tool_call_with_int_arg(self):
         text = "<|tool_call>call:read_locals{frame_index:0}<tool_call|>"
         self.assertEqual(GemmaModel._parse_text(text), ToolCall("read_locals", {"frame_index": 0}))
@@ -72,15 +46,31 @@ class ModelTests(OphisTestCase):
     @requires_models
     def test_gemma_chat_seam_returns_text(self):
         # The .chat() seam is what posit's LLMBrain uses -- one instance, both jobs.
-        out = GemmaModel().chat([{"role": "user", "content": "Reply with the single word: ready"}])
+        m = GemmaModel(n_ctx=2048)
+        self.addCleanup(m.close)
+        out = m.chat([{"role": "user", "content": "Reply with the single word: ready"}])
         self.assertIsInstance(out, str)
         self.assertNotEqual(out.strip(), "")
 
     @requires_models
-    def test_smollm3_adapter_drives_one_real_tool_call(self):
-        m = SmolLM3Model()
+    def test_gemma_adapter_drives_one_real_tool_call(self):
+        m = GemmaModel(n_ctx=2048)
+        self.addCleanup(m.close)
         step = m.step(
             [{"role": "user", "content": "Call walk_stack."}],
             [{"name": "walk_stack", "description": "list frames", "parameters": {"type": "object", "properties": {}}}],
         )
-        self.assertIsInstance(step, (ToolCall, FinalAnswer))
+        self.assertEqual(step, ToolCall("walk_stack", {}))
+
+    @requires_models
+    def test_gemma_counts_tokens_with_its_own_tokenizer(self):
+        m = GemmaModel(n_ctx=2048)
+        self.addCleanup(m.close)
+        self.assertEqual(m.count_tokens(""), 1)
+        self.assertGreater(m.count_tokens("def f(x):\n    return x + 1\n"), 5)
+        self.assertEqual(m.count_tokens(12345), m.count_tokens("12345"))
+
+    def test_gemma_without_weights_names_the_setup_command(self):
+        from ophis.models import ModelNotInstalled
+        with self.assertRaisesRegex(ModelNotInstalled, "python -m ophis.setup"):
+            GemmaModel(self.tmp_path / "missing.gguf")
