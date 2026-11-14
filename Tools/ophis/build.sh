@@ -7,6 +7,8 @@
 #   Tools/ophis/build.sh
 #   OPHIS_FORK_DEBUG=1 Tools/ophis/build.sh
 #   Tools/ophis/build.sh --engine-dir /path/to/llama.cpp     # source already on disk
+#                                       (must be a clean checkout of the pinned commit;
+#                                        --allow-dirty-engine overrides that check)
 #
 # The model engine (llama.cpp) is compiled into the _ophis_llm extension
 # module. This script fetches it at a pinned commit, builds its static
@@ -34,28 +36,47 @@ ENGINE_URL=https://github.com/ggml-org/llama.cpp.git
 ENGINE_ROOT="$FORK_DIR/_ophis_engine"
 ENGINE_SRC="${OPHIS_ENGINE_DIR:-}"
 ENGINE_ONLY=0
+ALLOW_DIRTY_ENGINE=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --engine-dir) ENGINE_SRC="${2:?--engine-dir needs a directory}"; shift 2;;
         --engine-dir=*) ENGINE_SRC="${1#--engine-dir=}"; shift;;
         --engine-only) ENGINE_ONLY=1; shift;;
+        --allow-dirty-engine) ALLOW_DIRTY_ENGINE=1; shift;;
         *) echo "build.sh: unknown argument: $1" >&2; exit 2;;
     esac
 done
 
 die() { echo "build.sh: $*" >&2; exit 1; }
 
+# The module's line in Modules/Setup.local is split on whitespace by makesetup,
+# so a path with a space cannot be written there. Say so now, not after a build.
+case "$FORK_DIR" in
+    *[[:space:]]*) die "the fork directory path contains whitespace ($FORK_DIR); move it to a path without spaces";;
+esac
+
 engine_fetch() {
     if [ -n "$ENGINE_SRC" ]; then
         [ -f "$ENGINE_SRC/include/llama.h" ] || die "$ENGINE_SRC is not a llama.cpp source tree"
         ENGINE_SRC="$(cd "$ENGINE_SRC" && pwd)"
-        local have
+        case "$ENGINE_SRC" in
+            *[[:space:]]*) die "the engine directory path contains whitespace ($ENGINE_SRC)";;
+        esac
+        # The pinned commit is the integrity check, so source on disk must be a
+        # git checkout of exactly that commit with nothing modified or added.
+        local have dirty
         have="$(git -C "$ENGINE_SRC" rev-parse HEAD 2>/dev/null || true)"
-        if [ -z "$have" ]; then
-            echo "==> WARNING: $ENGINE_SRC is not a git checkout; cannot verify it is $ENGINE_COMMIT"
+        if [ "$ALLOW_DIRTY_ENGINE" = "1" ]; then
+            echo "==> WARNING: --allow-dirty-engine: not verifying $ENGINE_SRC against $ENGINE_COMMIT"
+        elif [ -z "$have" ]; then
+            die "$ENGINE_SRC is not a git checkout, so it cannot be verified as $ENGINE_COMMIT (override with --allow-dirty-engine)"
         elif [ "$have" != "$ENGINE_COMMIT" ]; then
-            die "$ENGINE_SRC is at $have, not the pinned $ENGINE_COMMIT"
+            die "$ENGINE_SRC is at $have, not the pinned $ENGINE_COMMIT (override with --allow-dirty-engine)"
+        else
+            dirty="$(git -C "$ENGINE_SRC" status --porcelain)"
+            [ -z "$dirty" ] || die "$ENGINE_SRC has local changes, so it is not the pinned commit (override with --allow-dirty-engine):
+$dirty"
         fi
         return
     fi
@@ -90,7 +111,9 @@ engine_cmake() {
 }
 
 engine_build() {
-    ENGINE_BUILD="$ENGINE_ROOT/build"
+    # One build directory per source directory, so pointing --engine-dir at a
+    # different tree never reuses (or mixes with) another tree's CMake cache.
+    ENGINE_BUILD="$ENGINE_ROOT/build-$(printf '%s' "$ENGINE_SRC" | cksum | cut -d' ' -f1)"
     echo "==> building the engine's static libraries (CMake: $CMAKE)"
     "$CMAKE" -S "$ENGINE_SRC" -B "$ENGINE_BUILD" \
         -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
@@ -117,7 +140,14 @@ engine_wire() {
     [ -f "$b/vendor/hash/libvendor-hash.a" ] && line="$line $b/vendor/hash/libvendor-hash.a"
     line="$line -framework Metal -framework MetalKit -framework Foundation -framework Accelerate -lc++"
     local keep=""
-    [ -f "$setup" ] && keep="$(sed '/^# BEGIN ophis engine/,/^# END ophis engine/d' "$setup")"
+    if [ -f "$setup" ]; then
+        # Remove only our own block. A BEGIN without its END would make sed
+        # delete to the end of the file, so refuse to touch such a file.
+        if grep -q '^# BEGIN ophis engine' "$setup" && ! grep -q '^# END ophis engine' "$setup"; then
+            die "$setup has '# BEGIN ophis engine' but no '# END ophis engine'; fix or remove that block and rerun"
+        fi
+        keep="$(sed '/^# BEGIN ophis engine/,/^# END ophis engine/d' "$setup")"
+    fi
     {
         [ -n "$keep" ] && printf '%s\n' "$keep"
         printf '# BEGIN ophis engine (written by Tools/ophis/build.sh)\n*shared*\n%s\n# END ophis engine\n' "$line"
