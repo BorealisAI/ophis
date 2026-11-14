@@ -2,10 +2,9 @@
 
 `OphisTestCase` gives each test a clean volition engine, a temporary
 directory (`tmp_path`), reversible patching helpers (`setattr`, `setenv`,
-`chdir`, ...), and `requires_models` gates the tests that need downloaded
-model weights.
+`chdir`, ...), and `requires_models` gates the tests that need the model
+weights.
 """
-import functools
 import importlib
 import os
 import pathlib
@@ -14,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from test.support import os_helper, warnings_helper
+from test.support import os_helper
 
 from ophis.substrate import volition
 
@@ -24,20 +23,21 @@ _MISSING = object()
 MODELS_ENV = "OPHIS_TEST_MODELS"
 
 
-def requires_models(test):
-    """Skip unless OPHIS_TEST_MODELS=1 (these tests need downloaded model
-    weights, found through OPHIS_MODELS_DIR).
+def gemma_path():
+    """The Gemma weights the model-gated tests load: OPHIS_MODEL if set,
+    else the file `python -m ophis.setup` installs."""
+    from ophis.brains.model import default_model_path
+    return default_model_path()
 
-    Loading a model imports numpy, which installs warnings filters; they are
-    restored afterwards so regrtest does not report a changed environment."""
-    @functools.wraps(test)
-    def wrapper(*args, **kwargs):
-        with warnings_helper.save_restore_warnings_filters():
-            return test(*args, **kwargs)
+
+def requires_models(test):
+    """Skip unless OPHIS_TEST_MODELS=1 (these tests need the model weights,
+    installed by `python -m ophis.setup`; see Tools/ophis/README.md).  Works
+    on a test method or on a whole test class."""
     return unittest.skipUnless(
         os.environ.get(MODELS_ENV) == "1",
-        f"needs downloaded models: set {MODELS_ENV}=1 and OPHIS_MODELS_DIR",
-    )(wrapper)
+        f"needs the model weights: run python -m ophis.setup, then set {MODELS_ENV}=1",
+    )(test)
 
 
 def _resolve_target(target):

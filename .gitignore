@@ -176,3 +176,6 @@ CLAUDE.local.md
 
 # Local install prefix used by Tools/ophis/build.sh
 /_install/
+
+# Model engine source and build (fetched by Tools/ophis/build.sh)
+/_ophis_engine/

@@ -6,6 +6,14 @@
 # Usage:
 #   Tools/ophis/build.sh
 #   OPHIS_FORK_DEBUG=1 Tools/ophis/build.sh
+#   Tools/ophis/build.sh --engine-dir /path/to/llama.cpp     # source already on disk
+#
+# The model engine (llama.cpp) is compiled into the _ophis_llm extension
+# module. This script fetches it at a pinned commit, builds its static
+# libraries with CMake (bootstrapped with pip if CMake is not installed), and
+# writes the module's line into Modules/Setup.local before ./configure. The
+# engine lives in the gitignored directory _ophis_engine/ inside the fork.
+# OPHIS_ENGINE_DIR is the environment form of --engine-dir.
 #
 # Configures against Homebrew's openssl@3/xz (needed on macOS, where
 # configure can't find OpenSSL/liblzma headers without help), regenerates
@@ -19,17 +27,121 @@ FORK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 cd "$FORK_DIR"
 
-# Release build by default so the embedded model works: llama_cpp (a C
-# extension) has no debug-ABI wheel, so a --with-pydebug fork cannot import it
-# and the real model can only run in a release build. Set OPHIS_FORK_DEBUG=1 for
-# a --with-pydebug build (assertions, for C-level development; scripted models
-# only).
+# The pinned engine commit. The git commit hash is the integrity check: the
+# fetch is verified against it, and so is source passed with --engine-dir.
+ENGINE_COMMIT=9183a552e5fdcbdb5243f187f3a63204eca7dba9
+ENGINE_URL=https://github.com/ggml-org/llama.cpp.git
+ENGINE_ROOT="$FORK_DIR/_ophis_engine"
+ENGINE_SRC="${OPHIS_ENGINE_DIR:-}"
+ENGINE_ONLY=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --engine-dir) ENGINE_SRC="${2:?--engine-dir needs a directory}"; shift 2;;
+        --engine-dir=*) ENGINE_SRC="${1#--engine-dir=}"; shift;;
+        --engine-only) ENGINE_ONLY=1; shift;;
+        *) echo "build.sh: unknown argument: $1" >&2; exit 2;;
+    esac
+done
+
+die() { echo "build.sh: $*" >&2; exit 1; }
+
+engine_fetch() {
+    if [ -n "$ENGINE_SRC" ]; then
+        [ -f "$ENGINE_SRC/include/llama.h" ] || die "$ENGINE_SRC is not a llama.cpp source tree"
+        ENGINE_SRC="$(cd "$ENGINE_SRC" && pwd)"
+        local have
+        have="$(git -C "$ENGINE_SRC" rev-parse HEAD 2>/dev/null || true)"
+        if [ -z "$have" ]; then
+            echo "==> WARNING: $ENGINE_SRC is not a git checkout; cannot verify it is $ENGINE_COMMIT"
+        elif [ "$have" != "$ENGINE_COMMIT" ]; then
+            die "$ENGINE_SRC is at $have, not the pinned $ENGINE_COMMIT"
+        fi
+        return
+    fi
+    ENGINE_SRC="$ENGINE_ROOT/src"
+    if [ "$(git -C "$ENGINE_SRC" rev-parse HEAD 2>/dev/null || true)" = "$ENGINE_COMMIT" ]; then
+        echo "==> engine source already at $ENGINE_COMMIT"
+        return
+    fi
+    echo "==> fetching engine $ENGINE_COMMIT from $ENGINE_URL"
+    rm -rf "$ENGINE_SRC"
+    mkdir -p "$ENGINE_SRC"
+    git -C "$ENGINE_SRC" init -q
+    git -C "$ENGINE_SRC" fetch -q --depth 1 "$ENGINE_URL" "$ENGINE_COMMIT" \
+        || die "could not fetch the engine; rerun with --engine-dir for an offline build"
+    git -C "$ENGINE_SRC" checkout -q FETCH_HEAD
+    [ "$(git -C "$ENGINE_SRC" rev-parse HEAD)" = "$ENGINE_COMMIT" ] \
+        || die "fetched engine is not the pinned commit $ENGINE_COMMIT"
+}
+
+engine_cmake() {
+    if command -v cmake >/dev/null 2>&1; then
+        CMAKE="$(command -v cmake)"
+        return
+    fi
+    local venv="$ENGINE_ROOT/tools"
+    if [ ! -x "$venv/bin/cmake" ]; then
+        echo "==> cmake not found; installing it with pip into $venv (build-time only)"
+        python3 -m venv "$venv" || die "python3 -m venv failed; install CMake and rerun"
+        "$venv/bin/pip" install -q --disable-pip-version-check cmake || die "pip install cmake failed; install CMake and rerun"
+    fi
+    CMAKE="$venv/bin/cmake"
+}
+
+engine_build() {
+    ENGINE_BUILD="$ENGINE_ROOT/build"
+    echo "==> building the engine's static libraries (CMake: $CMAKE)"
+    "$CMAKE" -S "$ENGINE_SRC" -B "$ENGINE_BUILD" \
+        -DBUILD_SHARED_LIBS=OFF -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+        -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
+        -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TOOLS=OFF \
+        -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_COMMON=OFF -DLLAMA_CURL=OFF \
+        > "$ENGINE_ROOT/configure.log" 2>&1 || { tail -30 "$ENGINE_ROOT/configure.log"; die "engine configure failed"; }
+    # Only the llama target: the default target fails on an unrelated app target.
+    "$CMAKE" --build "$ENGINE_BUILD" --target llama -j "$(sysctl -n hw.ncpu)" \
+        > "$ENGINE_ROOT/build.log" 2>&1 || { tail -30 "$ENGINE_ROOT/build.log"; die "engine build failed"; }
+}
+
+# Write the module's line into Modules/Setup.local (gitignored), between
+# markers, keeping anything else a developer put there. configure.ac is not
+# touched; ./configure and make read Setup.local on their own. libggml.a is
+# force-loaded so the compute backends register themselves.
+engine_wire() {
+    local b="$ENGINE_BUILD" setup="$FORK_DIR/Modules/Setup.local"
+    local line="_ophis_llm _ophis_llm.c -I$ENGINE_SRC/include -I$ENGINE_SRC/ggml/include"
+    line="$line -Wl,-force_load,$b/ggml/src/libggml.a $b/src/libllama.a"
+    line="$line $b/ggml/src/ggml-metal/libggml-metal.a $b/ggml/src/ggml-blas/libggml-blas.a"
+    line="$line $b/ggml/src/libggml-cpu.a $b/ggml/src/libggml-base.a"
+    [ -f "$b/vendor/hash/libvendor-hash.a" ] && line="$line $b/vendor/hash/libvendor-hash.a"
+    line="$line -framework Metal -framework MetalKit -framework Foundation -framework Accelerate -lc++"
+    local keep=""
+    [ -f "$setup" ] && keep="$(sed '/^# BEGIN ophis engine/,/^# END ophis engine/d' "$setup")"
+    {
+        [ -n "$keep" ] && printf '%s\n' "$keep"
+        printf '# BEGIN ophis engine (written by Tools/ophis/build.sh)\n*shared*\n%s\n# END ophis engine\n' "$line"
+    } > "$setup.new"
+    mv "$setup.new" "$setup"
+    echo "==> wrote _ophis_llm into Modules/Setup.local"
+}
+
+engine_fetch
+engine_cmake
+engine_build
+engine_wire
+[ "$ENGINE_ONLY" = "1" ] && exit 0
+
+# Release build by default. Set OPHIS_FORK_DEBUG=1 for a --with-pydebug build
+# (assertions, for C-level development). The model engine is compiled into
+# _ophis_llm, so the real model runs in either build; the engine's own
+# libraries are always release builds.
 if [ "${OPHIS_FORK_DEBUG:-0}" = "1" ]; then
     DEBUG_FLAG="--with-pydebug"
-    echo "==> configuring DEBUG (--with-pydebug; llama_cpp will NOT load here)"
+    echo "==> configuring DEBUG (--with-pydebug)"
 else
     DEBUG_FLAG=""
-    echo "==> configuring RELEASE (real model can run in-process)"
+    echo "==> configuring RELEASE"
 fi
 CPPFLAGS="-I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/openssl@3/include" \
 LDFLAGS="-L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/openssl@3/lib" \
