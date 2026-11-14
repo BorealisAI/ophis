@@ -11,6 +11,10 @@ import threading
 import unittest
 from pathlib import Path
 
+import importlib
+import atexit
+import json
+
 from test.support import import_helper
 
 from test.test_ophis.support import OphisTestCase, requires_models, gemma_path
@@ -86,9 +90,38 @@ class EngineNoWeightsTests(OphisTestCase):
         with self.assertRaises(ValueError):
             _ophis_llm.Model("a\0b")
 
+    def test_importing_again_makes_no_new_types_and_one_exit_handler(self):
+        import sys
+        before_types = (_ophis_llm.Model, _ophis_llm.GenerateResult)
+        before_handlers = atexit._ncallbacks()
+        saved = sys.modules.pop("_ophis_llm")
+        try:
+            again = importlib.import_module("_ophis_llm")
+            self.assertIs(again.Model, before_types[0])
+            self.assertIs(again.GenerateResult, before_types[1])
+            self.assertEqual(atexit._ncallbacks(), before_handlers)
+        finally:
+            sys.modules["_ophis_llm"] = saved
+
     def test_the_result_type_unpacks_as_text_and_reason(self):
         self.assertEqual(_ophis_llm.GenerateResult.n_sequence_fields, 2)
         self.assertEqual(_ophis_llm.GenerateResult.n_fields, 4)
+
+
+FIXTURES = json.loads(
+    (Path(__file__).parent / "gemma_prompts.json").read_text(encoding="utf-8"))["cases"]
+
+# Fixtures whose whole-string tokens differ from the segmented ones.  The first
+# spells control tokens in its content on purpose, so it must differ.  The rest
+# carry tool-call arguments as a JSON string: the whole string merges the `{`
+# of the call and the `"` that opens the first key into one token, and two
+# separately tokenized segments cannot.
+SEGMENTED_DIFFERS = {
+    "chat_system_whitespace_unicode",
+    "step_after_tool_call_int_arg_string_result", "step_two_calls_multi_arg",
+    "step_tool_error_result", "step_tool_result_none_and_dict",
+    "step_unicode_args_and_result", "step_rich_schema_after_call",
+}
 
 
 @requires_models
@@ -178,6 +211,90 @@ class EngineWithWeightsTests(OphisTestCase):
                            max_tokens=8, temperature=0).text,
             extended.text)
 
+    def test_a_non_integer_seed_is_a_type_error(self):
+        with self.assertRaises(TypeError):
+            self.model.generate(PROMPT, seed=1.5)
+        with self.assertRaises(ValueError):
+            self.model.generate(PROMPT, seed=-1)
+
+    def test_a_reply_cut_inside_a_character_has_no_replacement_character(self):
+        prompt = "<bos><|turn>user\nWrite 你好世界 (Chinese) ten times.<turn|>\n" + GEN
+        for n in range(1, 25):
+            with self.subTest(max_tokens=n):
+                r = self.model.generate(prompt, max_tokens=n, temperature=0)
+                self.assertNotIn("\ufffd", r.text)
+
+    def test_close_from_inside_argument_conversion_is_refused(self):
+        model = self.model
+
+        class Stops:
+            def __iter__(self):
+                model.close()          # runs while generate() is converting arguments
+                return iter(())
+
+            def __len__(self):
+                return 0
+
+            def __getitem__(self, i):
+                raise IndexError
+
+        with self.assertRaisesRegex(RuntimeError, "in use"):
+            model.generate(PROMPT, max_tokens=1, stop=Stops())
+        self.assertFalse(model.closed)
+        self.assertEqual(model.generate(PROMPT, max_tokens=20, temperature=0).text.strip().lower(), "pong")
+
+    def test_a_prompt_can_be_token_ids_and_pairs(self):
+        m = self.model
+        base = m.tokenize_prompt(PROMPT)
+        self.assertEqual(base, m.tokenize(PROMPT, add_bos=False, special=True))
+        self.assertEqual(m.tokenize_prompt(base), base)
+        self.assertEqual(m.tokenize_prompt([(PROMPT, True)]), base)
+        mixed = m.tokenize_prompt([2, ("hello", False), 106])
+        self.assertEqual(mixed[0], 2)
+        self.assertEqual(mixed[-1], 106)
+        r = m.generate(m.tokenize_prompt([(PROMPT, True)]), max_tokens=20, temperature=0)
+        self.assertEqual(r.text.strip().lower(), "pong")
+        for bad in ([("x",)], [(1, True)], ["x"], [-1], [10 ** 9], 5):
+            with self.subTest(bad=bad), self.assertRaises((TypeError, ValueError)):
+                m.tokenize_prompt(bad)
+
+    def test_text_marked_plain_is_not_parsed_as_control_tokens(self):
+        m = self.model
+        for marker in ("<bos>", "<|turn>", "<turn|>", "<|tool>", "<tool|>", "<|tool_response>"):
+            with self.subTest(marker):
+                (special,) = m.tokenize(marker, add_bos=False, special=True)
+                self.assertNotIn(special, m.tokenize_prompt([("a " + marker + " b", False)]))
+                self.assertIn(special, m.tokenize_prompt([("a " + marker + " b", True)]))
+
+    def test_known_limit_user_defined_tokens_are_matched_even_in_plain_text(self):
+        # llama.cpp matches tokens of the "user defined" kind (Gemma's tool-call,
+        # channel and quote markers) in any text, whatever the special flag, so
+        # marking content plain does NOT stop `<|tool_call>` in a tool result
+        # from becoming the real token.  If the engine ever neutralizes them,
+        # this test fails, and the injection fix can be finished.
+        m = self.model
+        for marker in ("<|tool_call>", "<tool_call|>", "<tool_response|>",
+                       "<|channel>", "<channel|>", '<|"|>'):
+            with self.subTest(marker):
+                (special,) = m.tokenize(marker, add_bos=False, special=True)
+                self.assertIn(special, m.tokenize_prompt([("a " + marker + " b", False)]))
+
+    def test_segmented_prompts_tokenize_like_the_whole_string_except_known_cases(self):
+        from ophis.gemma import render_segments
+        from ophis.harness.model import _to_chat_messages
+        differing = set()
+        for case in FIXTURES:
+            if case["kind"] == "chat":
+                segments = render_segments(case["messages"])
+            else:
+                tools = [{"type": "function", "function": s} for s in case["tools"]]
+                segments = render_segments(_to_chat_messages(case["messages"]), tools)
+            self.assertEqual("".join(t for t, _ in segments), case["prompt"])
+            whole = self.model.tokenize(case["prompt"], add_bos=False, special=True)
+            if self.model.tokenize_prompt(segments) != whole:
+                differing.add(case["name"])
+        self.assertEqual(differing, SEGMENTED_DIFFERS)
+
     def test_generate_rejects_bad_arguments(self):
         m = self.model
         with self.assertRaises(TypeError):
@@ -266,6 +383,25 @@ class EngineWithWeightsTests(OphisTestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(p.stdout.strip(), "pong")
         self.assertEqual(p.stderr.strip(), "")
+
+    def test_exiting_while_a_daemon_thread_generates_is_clean(self):
+        code = (
+            "import threading, time, _ophis_llm\n"
+            f"m = _ophis_llm.Model({str(gemma_path())!r}, n_ctx=2048)\n"
+            "def work():\n"
+            "    try:\n"
+            "        m.generate('<bos><|turn>user\\nCount from 1 to 100000.<turn|>\\n"
+            "<|turn>model\\n<|channel>thought\\n<channel|>', max_tokens=None, temperature=0)\n"
+            "    except RuntimeError:\n"
+            "        pass\n"
+            "threading.Thread(target=work, daemon=True).start()\n"
+            "time.sleep(1.5)\n"
+            "print('exiting')\n"
+        )
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                           text=True, env=env, timeout=300)
+        self.assertEqual((p.returncode, p.stdout.strip(), p.stderr.strip()), (0, "exiting", ""))
 
     def test_the_engine_is_silent(self):
         code = (

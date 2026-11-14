@@ -7,8 +7,16 @@ assistant messages, assistant messages carrying `tool_calls`, and `tool`
 messages holding their results.  The tests hold it to byte-for-byte equality
 with prompts captured from that template.
 
+`render_segments` gives the same prompt as a list of `(text, special)` pairs.
+Template markup (`<|turn>`, `<turn|>`, the tool-call markers, ...) is marked
+special; everything that came from a caller -- message text, tool names,
+descriptions, arguments, tool results -- is not.  The engine tokenizes special
+text as control tokens and the rest as plain text, so a tool result that
+happens to contain `<turn|>` or `<|tool_call>` stays text and cannot forge the
+structure of the conversation.
+
 `GemmaChat` couples the format to the engine: it renders, generates, and
-returns the reply text.  Replies are parsed by `ophis.harness.model`.
+returns the reply.  Replies are parsed by `ophis.harness.model`.
 """
 from __future__ import annotations
 
@@ -21,6 +29,31 @@ BOS = "<bos>"
 
 _Q = '<|"|>'   # Gemma's string-quote token
 _STANDARD_KEYS = ("description", "type", "properties", "required", "nullable")
+
+
+class _Out:
+    """The prompt as it is built: `m` adds template markup, `c` adds content
+    supplied by the caller."""
+
+    def __init__(self) -> None:
+        self.parts: list[list] = []   # [text, special]
+
+    def _add(self, text: str, special: bool) -> None:
+        if not text:
+            return
+        if self.parts and self.parts[-1][1] == special:
+            self.parts[-1][0] += text
+        else:
+            self.parts.append([text, special])
+
+    def m(self, text: str) -> None:
+        self._add(text, True)
+
+    def c(self, text) -> None:
+        self._add(str(text), False)
+
+    def segments(self) -> list[tuple[str, bool]]:
+        return [(text, special) for text, special in self.parts]
 
 
 # -- helpers that mirror what the template's expressions do -------------------
@@ -45,122 +78,171 @@ def _dictsort(mapping):
                   key=lambda kv: kv[0].lower() if isinstance(kv[0], str) else kv[0])
 
 
-def _quoted_list(items) -> str:
-    return ",".join(f"{_Q}{item}{_Q}" for item in items)
+def _quoted_list(o: _Out, items) -> None:
+    for i, item in enumerate(items):
+        if i:
+            o.m(",")
+        o.m(_Q)
+        o.c(item)
+        o.m(_Q)
 
 
-def _format_argument(argument, escape_keys: bool = True) -> str:
+def _format_argument(o: _Out, argument, escape_keys: bool = True) -> None:
     if argument is None:
-        return "null"
-    if isinstance(argument, str):
-        return _Q + argument + _Q
-    if isinstance(argument, bool):
-        return "true" if argument else "false"
-    if isinstance(argument, Mapping):
-        parts = []
-        for key, value in _dictsort(argument):
-            name = _Q + key + _Q if escape_keys else str(key)
-            parts.append(name + ":" + _format_argument(value, escape_keys))
-        return "{" + ",".join(parts) + "}"
-    if _is_sequence(argument):
-        return "[" + ",".join(_format_argument(item, escape_keys) for item in argument) + "]"
-    return str(argument)
+        o.m("null")
+    elif isinstance(argument, str):
+        o.m(_Q)
+        o.c(argument)
+        o.m(_Q)
+    elif isinstance(argument, bool):
+        o.m("true" if argument else "false")
+    elif isinstance(argument, Mapping):
+        o.m("{")
+        for i, (key, value) in enumerate(_dictsort(argument)):
+            if i:
+                o.m(",")
+            if escape_keys:
+                o.m(_Q)
+                o.c(key)
+                o.m(_Q)
+            else:
+                o.c(key)
+            o.m(":")
+            _format_argument(o, value, escape_keys)
+        o.m("}")
+    elif _is_sequence(argument):
+        o.m("[")
+        for i, item in enumerate(argument):
+            if i:
+                o.m(",")
+            _format_argument(o, item, escape_keys)
+        o.m("]")
+    elif isinstance(argument, (int, float)):
+        o.m(str(argument))
+    else:
+        o.c(str(argument))
 
 
 # -- tool declarations --------------------------------------------------------
 
-def _format_parameters(properties, filter_keys: bool = False) -> str:
-    out = []
+def _format_parameters(o: _Out, properties, filter_keys: bool = False) -> None:
     found_first = False
     for key, value in _dictsort(properties):
         if filter_keys and key in _STANDARD_KEYS:
             continue
         if found_first:
-            out.append(",")
+            o.m(",")
         found_first = True
-        out.append(f"{key}:{{")
+        o.c(key)
+        o.m(":{")
         add_comma = False
 
         def comma():
             nonlocal add_comma
             if add_comma:
-                out.append(",")
+                o.m(",")
             add_comma = True
 
         if _get(value, "description"):
-            out.append(f"description:{_Q}{value['description']}{_Q}")
+            o.m("description:" + _Q)
+            o.c(value["description"])
+            o.m(_Q)
             add_comma = True
         kind = _upper(_get(value, "type"))
         if kind == "STRING":
             if _get(value, "enum"):
                 comma()
-                out.append("enum:" + _format_argument(value["enum"]))
+                o.m("enum:")
+                _format_argument(o, value["enum"])
         elif kind == "ARRAY":
             items = _get(value, "items")
             if isinstance(items, Mapping) and items:
                 comma()
-                out.append("items:{")
+                o.m("items:{")
                 found_item = False
                 for item_key, item_value in _dictsort(items):
                     if item_value is None:
                         continue
                     if found_item:
-                        out.append(",")
+                        o.m(",")
                     found_item = True
                     if item_key == "properties":
-                        out.append("properties:{")
+                        o.m("properties:{")
                         if isinstance(item_value, Mapping):
-                            out.append(_format_parameters(item_value))
-                        out.append("}")
+                            _format_parameters(o, item_value)
+                        o.m("}")
                     elif item_key == "required":
-                        out.append("required:[" + _quoted_list(item_value) + "]")
+                        o.m("required:[")
+                        _quoted_list(o, item_value)
+                        o.m("]")
                     elif item_key == "type":
+                        o.m("type:")
                         if isinstance(item_value, str):
-                            out.append("type:" + _format_argument(item_value.upper()))
+                            _format_argument(o, item_value.upper())
                         else:
-                            out.append("type:" + _format_argument([_upper(t) for t in item_value]))
+                            _format_argument(o, [_upper(t) for t in item_value])
                     else:
-                        out.append(f"{item_key}:{_format_argument(item_value)}")
-                out.append("}")
+                        o.c(item_key)
+                        o.m(":")
+                        _format_argument(o, item_value)
+                o.m("}")
         if _get(value, "nullable"):
             comma()
-            out.append("nullable:true")
+            o.m("nullable:true")
         if kind == "OBJECT":
             if isinstance(_get(value, "properties"), Mapping):
                 comma()
-                out.append("properties:{" + _format_parameters(value["properties"]) + "}")
+                o.m("properties:{")
+                _format_parameters(o, value["properties"])
+                o.m("}")
             elif isinstance(value, Mapping):
                 comma()
-                out.append("properties:{" + _format_parameters(value, filter_keys=True) + "}")
+                o.m("properties:{")
+                _format_parameters(o, value, filter_keys=True)
+                o.m("}")
             if _get(value, "required"):
                 comma()
-                out.append("required:[" + _quoted_list(value["required"]) + "]")
+                o.m("required:[")
+                _quoted_list(o, value["required"])
+                o.m("]")
         comma()
-        out.append(f"type:{_Q}{_upper(_get(value, 'type'))}{_Q}}}")
-    return "".join(out)
+        o.m("type:" + _Q)
+        o.c(_upper(_get(value, "type")))
+        o.m(_Q + "}")
 
 
-def _format_function_declaration(tool) -> str:
+def _format_function_declaration(o: _Out, tool) -> None:
     function = tool["function"]
-    out = [f"declaration:{function['name']}{{description:{_Q}{function.get('description', '')}{_Q}"]
+    o.m("declaration:")
+    o.c(function["name"])
+    o.m("{description:" + _Q)
+    o.c(function.get("description", ""))
+    o.m(_Q)
     params = function.get("parameters")
     if params:
-        out.append(",parameters:{")
+        o.m(",parameters:{")
         if params.get("properties"):
-            out.append("properties:{" + _format_parameters(params["properties"]) + "},")
+            o.m("properties:{")
+            _format_parameters(o, params["properties"])
+            o.m("},")
         if params.get("required"):
-            out.append("required:[" + _quoted_list(params["required"]) + "],")
+            o.m("required:[")
+            _quoted_list(o, params["required"])
+            o.m("],")
         if params.get("type"):
-            out.append(f"type:{_Q}{_upper(params['type'])}{_Q}}}")
+            o.m("type:" + _Q)
+            o.c(_upper(params["type"]))
+            o.m(_Q + "}")
     if "response" in function:
         response = function["response"]
-        out.append(",response:{")
+        o.m(",response:{")
         if _get(response, "description"):
-            out.append(f"description:{_Q}{response['description']}{_Q},")
+            o.m("description:" + _Q)
+            o.c(response["description"])
+            o.m(_Q + ",")
         if _upper(_get(response, "type")) == "OBJECT":
-            out.append(f"type:{_Q}OBJECT{_Q}}}")
-    out.append("}")
-    return "".join(out).strip()
+            o.m("type:" + _Q + "OBJECT" + _Q + "}")
+    o.m("}")
 
 
 # -- messages -----------------------------------------------------------------
@@ -172,14 +254,23 @@ def _strip_thinking(text: str) -> str:
     return result.strip()
 
 
-def _tool_response_block(tool_name, response) -> str:
+def _tool_response_block(o: _Out, tool_name, response) -> None:
+    o.m("<|tool_response>response:")
+    o.c(tool_name)
     if isinstance(response, Mapping):
-        body = ",".join(f"{key}:{_format_argument(value, False)}"
-                        for key, value in _dictsort(response))
-        inner = f"response:{tool_name}{{{body}}}"
+        o.m("{")
+        for i, (key, value) in enumerate(_dictsort(response)):
+            if i:
+                o.m(",")
+            o.c(key)
+            o.m(":")
+            _format_argument(o, value, False)
+        o.m("}")
     else:
-        inner = f"response:{tool_name}{{value:{_format_argument(response, False)}}}"
-    return "<|tool_response>" + inner + "<tool_response|>"
+        o.m("{value:")
+        _format_argument(o, response, False)
+        o.m("}")
+    o.m("<tool_response|>")
 
 
 def _media(item) -> str:
@@ -193,85 +284,103 @@ def _media(item) -> str:
     return ""
 
 
-def _render_tool_call(tool_call) -> str:
+def _render_tool_call(o: _Out, tool_call) -> None:
     function = tool_call["function"]
     arguments = function.get("arguments")
-    out = f"<|tool_call>call:{function['name']}{{"
+    o.m("<|tool_call>call:")
+    o.c(function["name"])
+    o.m("{")
     if isinstance(arguments, Mapping):
-        out += ",".join(f"{key}:{_format_argument(value, False)}"
-                        for key, value in _dictsort(arguments))
+        for i, (key, value) in enumerate(_dictsort(arguments)):
+            if i:
+                o.m(",")
+            o.c(key)
+            o.m(":")
+            _format_argument(o, value, False)
     elif isinstance(arguments, str):
         # Arguments already serialized as JSON: drop the outer braces so they
         # compose with the call's own.
         text = arguments.strip()
-        out += text[1:-1] if text[:1] == "{" and text[-1:] == "}" else arguments
-    return out + "}<tool_call|>"
+        o.c(text[1:-1] if text[:1] == "{" and text[-1:] == "}" else arguments)
+    o.m("}<tool_call|>")
 
 
-def _tool_results_after(messages, index, tool_calls) -> list[str]:
-    """The result blocks for the `tool` messages that directly follow
-    messages[index], which holds `tool_calls`."""
-    blocks = []
+def _tool_results_after(o: _Out, messages, index, tool_calls) -> bool:
+    """Write the result blocks for the `tool` messages that directly follow
+    messages[index], which holds `tool_calls`.  True if there were any."""
+    found = False
     for follow in messages[index + 1:]:
         if follow["role"] != "tool":
             break
+        found = True
         name = follow.get("name") or "unknown"
         for tool_call in tool_calls:
             if tool_call.get("id") == follow.get("tool_call_id"):
                 name = tool_call["function"]["name"]
         body = follow.get("content")
         if isinstance(body, str):
-            blocks.append(_tool_response_block(name, body))
+            _tool_response_block(o, name, body)
         elif _is_sequence(body):
             text = "".join((part.get("text") or "") for part in body
                            if part.get("type") == "text")
-            blocks.append(_tool_response_block(name, text)
-                          + "".join(_media(part) for part in body))
+            _tool_response_block(o, name, text)
+            o.m("".join(_media(part) for part in body))
         else:
-            blocks.append(_tool_response_block(name, body))
-    return blocks
+            _tool_response_block(o, name, body)
+    return found
 
 
-def _content_text(message, role: str) -> str:
+def _emit_content(o: _Out, message, role: str) -> bool:
+    """Write the message's text; True if it has any (media markers count)."""
     content = message.get("content")
     clean = _strip_thinking if role == "model" else str.strip
     if isinstance(content, str):
-        return clean(content)
+        text = clean(content)
+        o.c(text)
+        return len(text.strip()) > 0
     if _is_sequence(content):
-        return "".join(clean(item.get("text")) if item.get("type") == "text" else _media(item)
-                       for item in content)
-    return ""
+        seen = ""
+        for item in content:
+            if item.get("type") == "text":
+                text = clean(item.get("text"))
+                o.c(text)
+                seen += text
+            else:
+                media = _media(item)
+                o.m(media)
+                seen += media
+        return len(seen.strip()) > 0
+    return False
 
 
-def render_prompt(messages, tools=None, *, add_generation_prompt: bool = True,
-                  enable_thinking: bool = False) -> str:
-    """The prompt string for a conversation.
-
-    `messages` are chat-format dicts (`role` of system, user, assistant or
-    tool).  `tools` is a list of `{"type": "function", "function": {...}}`
-    declarations.  The result begins with the `<bos>` token and, by default,
-    ends with the opening of the model's turn."""
-    out = [BOS]
+def render_segments(messages, tools=None, *, add_generation_prompt: bool = True,
+                    enable_thinking: bool = False) -> list[tuple[str, bool]]:
+    """The prompt as `(text, special)` pairs: template markup is special, the
+    caller's content is not.  Joining the texts gives `render_prompt`."""
+    o = _Out()
+    o.m(BOS)
     previous = None            # what the last message produced
     loop_messages = list(messages)
     if enable_thinking or tools or (messages and messages[0]["role"] in ("system", "developer")):
-        out.append("<|turn>system\n")
+        o.m("<|turn>system\n")
         if enable_thinking:
-            out.append("<|think|>\n")
+            o.m("<|think|>\n")
             previous = "think"
         if messages and messages[0]["role"] in ("system", "developer"):
             content = messages[0].get("content")
             if isinstance(content, str):
-                out.append(content.strip())
+                o.c(content.strip())
             elif _is_sequence(content):
                 for item in content:
-                    out.append(item["text"].strip() + " ")
+                    o.c(item["text"].strip() + " ")
             loop_messages = loop_messages[1:]
         if tools:
             for tool in tools:
-                out.append("<|tool>" + _format_function_declaration(tool) + "<tool|>")
+                o.m("<|tool>")
+                _format_function_declaration(o, tool)
+                o.m("<tool|>")
             previous = "tool"
-        out.append("<turn|>\n")
+        o.m("<turn|>\n")
 
     last_user = -1
     for i, message in enumerate(loop_messages):
@@ -285,34 +394,35 @@ def render_prompt(messages, tools=None, *, add_generation_prompt: bool = True,
         previous = None
         role = "model" if message["role"] == "assistant" else message["role"]
         if not (role == "model" and previous_role == "assistant"):
-            out.append("<|turn>" + role + "\n")
+            o.m("<|turn>")
+            o.c(role)
+            o.m("\n")
 
         thinking = message.get("reasoning") or message.get("reasoning_content")
         if thinking and i > last_user:
-            out.append("<|channel>thought\n" + thinking + "\n<channel|>")
+            o.m("<|channel>thought\n")
+            o.c(thinking)
+            o.m("\n<channel|>")
 
         tool_calls = message.get("tool_calls")
         if tool_calls:
             for tool_call in tool_calls:
-                out.append(_render_tool_call(tool_call))
+                _render_tool_call(o, tool_call)
             previous = "tool_call"
 
         had_results = False
         if message.get("tool_responses"):
             for response in message["tool_responses"]:
-                out.append(_tool_response_block(response.get("name") or "unknown",
-                                                response["response"]))
+                _tool_response_block(o, response.get("name") or "unknown",
+                                     response["response"])
                 had_results = True
                 previous = "tool_response"
         elif tool_calls:
-            for block in _tool_results_after(loop_messages, i, tool_calls):
-                out.append(block)
+            if _tool_results_after(o, loop_messages, i, tool_calls):
                 had_results = True
                 previous = "tool_response"
 
-        text = _content_text(message, role)
-        out.append(text)
-        has_content = len(text.strip()) > 0
+        has_content = _emit_content(o, message, role)
 
         next_role = None
         for later in loop_messages[i + 1:]:
@@ -322,21 +432,35 @@ def render_prompt(messages, tools=None, *, add_generation_prompt: bool = True,
         continues = (role == "model" and next_role == "assistant"
                      and (not tool_calls or had_results))
         if previous == "tool_call" and not had_results:
-            out.append("<|tool_response>")
+            o.m("<|tool_response>")
         elif continues:
             pass
         elif not (had_results and not has_content and next_role is None):
-            out.append("<turn|>\n")
+            o.m("<turn|>\n")
         previous_role = message["role"]
 
     if add_generation_prompt:
         if previous not in ("tool_response", "tool_call"):
-            out.append("<|turn>model\n")
+            o.m("<|turn>model\n")
             if not enable_thinking:
-                out.append("<|channel>thought\n<channel|>")
+                o.m("<|channel>thought\n<channel|>")
         elif previous == "tool_response" and enable_thinking:
-            out.append("<|channel>thought\n")
-    return "".join(out)
+            o.m("<|channel>thought\n")
+    return o.segments()
+
+
+def render_prompt(messages, tools=None, *, add_generation_prompt: bool = True,
+                  enable_thinking: bool = False) -> str:
+    """The prompt string for a conversation.
+
+    `messages` are chat-format dicts (`role` of system, user, assistant or
+    tool).  `tools` is a list of `{"type": "function", "function": {...}}`
+    declarations.  The result begins with the `<bos>` token and, by default,
+    ends with the opening of the model's turn.  To run a model use
+    `render_segments`, which keeps content apart from control tokens."""
+    return "".join(text for text, _ in render_segments(
+        messages, tools, add_generation_prompt=add_generation_prompt,
+        enable_thinking=enable_thinking))
 
 
 class GemmaChat:
@@ -344,7 +468,18 @@ class GemmaChat:
 
     The engine (`_ophis_llm`) is imported when the first instance is made, so
     `import ophis` never needs it.  Weights that are not installed raise
-    `ophis.models.ModelNotInstalled`, which names the setup command."""
+    `ophis.models.ModelNotInstalled`, which names the setup command.
+
+    `isolate_content` chooses how the prompt reaches the engine.  False (the
+    default) sends one string with every control token parsed, exactly as the
+    prompts the tests were captured from; text in a message that spells a
+    control token (`<turn|>`, `<|tool_call>`) is then read as the token.  True
+    sends `render_segments`, which keeps content as plain text.  It is off
+    because the two tokenizations differ for tool calls whose arguments are a
+    JSON string: the whole string merges `{"` into one token and the segments
+    cannot.  That changes what the model sees, so it waits for a decision."""
+
+    isolate_content = False
 
     def __init__(self, path, n_ctx: int) -> None:
         from ophis.models import require_installed
@@ -357,16 +492,25 @@ class GemmaChat:
                 "module _ophis_llm). Build it with Tools/ophis/build.sh.") from e
         self._model = _ophis_llm.Model(path, n_ctx=n_ctx, n_gpu_layers=-1)
         self.name = Path(path).stem
-        self.context_window = n_ctx
+        # The window the engine actually allocated (it may round the request up).
+        self.context_window = self._model.n_ctx
+
+    def generate(self, messages, *, tools=None, max_tokens: int, temperature: float):
+        """Run the conversation and return the engine's result: `.text`, and
+        `.stop_reason` ('eos', 'stop', 'length' or 'context').  Message content
+        is passed as plain text, never as control tokens."""
+        prompt = (render_segments(messages, tools) if self.isolate_content
+                  else render_prompt(messages, tools))
+        return self._model.generate(
+            prompt, max_tokens=max_tokens,
+            temperature=temperature, top_p=0.95, top_k=40, min_p=0.05,
+            stop=[END_OF_TURN])
 
     def complete(self, messages, *, tools=None, max_tokens: int, temperature: float) -> str:
         """The model's reply to the conversation, as raw text (tool-call and
         channel markers included)."""
-        prompt = render_prompt(messages, tools)
-        result = self._model.generate(
-            prompt, max_tokens=max_tokens, temperature=temperature,
-            top_p=0.95, top_k=40, min_p=0.05, stop=[END_OF_TURN])
-        return result.text
+        return self.generate(messages, tools=tools, max_tokens=max_tokens,
+                             temperature=temperature).text
 
     def count_tokens(self, s: object) -> int:
         """Tokens in str(s), as the model counts them (never less than 1)."""
@@ -374,7 +518,7 @@ class GemmaChat:
         if not text:
             return 1
         return max(1, len(self._model.tokenize(text.encode("utf-8", "replace"),
-                                               add_bos=False, special=True)))
+                                               add_bos=False, special=False)))
 
     def close(self) -> None:
         self._model.close()

@@ -25,6 +25,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <stdatomic.h>
+#include <time.h>
 
 #include "llama.h"
 #include "ggml-backend.h"
@@ -40,7 +42,8 @@ typedef struct ModelObject {
     int32_t n_ctx;            /* the context's actual size */
     int32_t n_ctx_train;
     int32_t n_vocab;
-    int busy;                 /* guarded by the GIL */
+    int busy;                 /* guarded by the GIL: a call is running */
+    _Atomic int cancel;       /* set at interpreter exit: stop the running call */
     /* The tokens currently in the KV cache (sequence 0), so the next call can
        reuse a shared prefix instead of decoding it again. */
     llama_token *cache;
@@ -53,6 +56,7 @@ static PyTypeObject *Model_Type = NULL;
 static PyTypeObject *Result_Type = NULL;
 static ModelObject *open_models = NULL;
 static int backend_ready = 0;
+static int atexit_registered = 0;
 
 /* ---- logging --------------------------------------------------------- */
 
@@ -135,6 +139,15 @@ model_release(ModelObject *m)
 }
 
 /* ---- Model ------------------------------------------------------------ */
+
+/* Called by the engine from the decoding thread (no GIL): true asks it to
+   stop.  Honoured by the CPU backend; between tokens the generation loop
+   checks the same flag, which is what stops a GPU run. */
+static bool
+abort_cb(void *data)
+{
+    return atomic_load((_Atomic int *)data) != 0;
+}
 
 static int
 check_open(ModelObject *self)
@@ -266,6 +279,8 @@ Model_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     }
     self->model = model;
     self->ctx = ctx;
+    atomic_init(&self->cancel, 0);
+    llama_set_abort_callback(ctx, abort_cb, &self->cancel);
     self->vocab = llama_model_get_vocab(model);
     self->path = PyUnicode_DecodeFSDefault(cpath);
     self->n_ctx = (int32_t)llama_n_ctx(ctx);
@@ -380,6 +395,150 @@ tokenize_text(ModelObject *self, const char *text, Py_ssize_t len,
     }
     *out = toks;
     return n;
+}
+
+/* Turn a prompt into tokens.  A str is tokenized as a whole with special
+   tokens parsed (and no beginning-of-sequence token added).  Otherwise the
+   prompt is a sequence whose items are token ids (int) or (text, special)
+   pairs: text is tokenized on its own, with special-token text parsed only
+   when `special` is true.  A renderer uses that to mark message content as
+   plain text, so content that spells a control token stays text.  Returns the
+   count, or -1 with an exception set; the caller frees *out. */
+static Py_ssize_t
+prompt_to_tokens(ModelObject *self, PyObject *prompt, llama_token **out)
+{
+    *out = NULL;
+    if (PyUnicode_Check(prompt)) {
+        Py_ssize_t len;
+        const char *text = PyUnicode_AsUTF8AndSize(prompt, &len);
+        if (text == NULL) {
+            return -1;
+        }
+        return tokenize_text(self, text, len, 0, 1, out);
+    }
+    PyObject *seq = PySequence_Fast(prompt,
+        "prompt must be a str or a sequence of token ids and (text, special) pairs");
+    if (seq == NULL) {
+        return -1;
+    }
+    Py_ssize_t items = PySequence_Fast_GET_SIZE(seq);
+    llama_token *all = NULL;
+    Py_ssize_t n = 0, cap = 0;
+    for (Py_ssize_t i = 0; i < items; i++) {
+        PyObject *item = PySequence_Fast_GET_ITEM(seq, i);
+        llama_token *part = NULL;
+        Py_ssize_t np;
+        llama_token single;
+        if (PyLong_Check(item)) {
+            long v = PyLong_AsLong(item);
+            if (v == -1 && PyErr_Occurred()) {
+                goto fail;
+            }
+            if (v < 0 || v >= self->n_vocab) {
+                PyErr_Format(PyExc_ValueError, "token id %ld is outside the vocabulary", v);
+                goto fail;
+            }
+            single = (llama_token)v;
+            part = &single;
+            np = 1;
+        }
+        else {
+            PyObject *text_obj, *flag_obj;
+            if (!PyTuple_Check(item) || PyTuple_GET_SIZE(item) != 2) {
+                PyErr_SetString(PyExc_TypeError,
+                    "prompt items must be token ids or (text, special) pairs");
+                goto fail;
+            }
+            text_obj = PyTuple_GET_ITEM(item, 0);
+            flag_obj = PyTuple_GET_ITEM(item, 1);
+            if (!PyUnicode_Check(text_obj)) {
+                PyErr_SetString(PyExc_TypeError, "the text of a (text, special) pair must be str");
+                goto fail;
+            }
+            int special = PyObject_IsTrue(flag_obj);
+            if (special < 0) {
+                goto fail;
+            }
+            Py_ssize_t len;
+            const char *text = PyUnicode_AsUTF8AndSize(text_obj, &len);
+            if (text == NULL) {
+                goto fail;
+            }
+            if (len == 0) {
+                continue;
+            }
+            llama_token *seg = NULL;
+            np = tokenize_text(self, text, len, 0, special, &seg);
+            if (np < 0) {
+                goto fail;
+            }
+            part = seg;
+            if (cap < n + np) {
+                Py_ssize_t newcap = cap ? cap : 256;
+                while (newcap < n + np) {
+                    newcap *= 2;
+                }
+                llama_token *bigger = PyMem_Realloc(all, sizeof(llama_token) * (size_t)newcap);
+                if (bigger == NULL) {
+                    PyMem_Free(seg);
+                    PyErr_NoMemory();
+                    goto fail;
+                }
+                all = bigger;
+                cap = newcap;
+            }
+            memcpy(all + n, part, sizeof(llama_token) * (size_t)np);
+            n += np;
+            PyMem_Free(seg);
+            continue;
+        }
+        /* a single token id */
+        if (cap < n + 1) {
+            Py_ssize_t newcap = cap ? cap * 2 : 256;
+            llama_token *bigger = PyMem_Realloc(all, sizeof(llama_token) * (size_t)newcap);
+            if (bigger == NULL) {
+                PyErr_NoMemory();
+                goto fail;
+            }
+            all = bigger;
+            cap = newcap;
+        }
+        all[n++] = *part;
+    }
+    Py_DECREF(seq);
+    *out = all;
+    return n;
+fail:
+    PyMem_Free(all);
+    Py_DECREF(seq);
+    return -1;
+}
+
+static PyObject *
+Model_tokenize_prompt(PyObject *op, PyObject *prompt)
+{
+    ModelObject *self = (ModelObject *)op;
+    if (check_open(self) < 0) {
+        return NULL;
+    }
+    self->busy = 1;   /* the pair parsing can run Python code */
+    llama_token *toks = NULL;
+    Py_ssize_t n = prompt_to_tokens(self, prompt, &toks);
+    self->busy = 0;
+    if (n < 0) {
+        return NULL;
+    }
+    PyObject *list = PyList_New(n);
+    for (Py_ssize_t i = 0; list != NULL && i < n; i++) {
+        PyObject *v = PyLong_FromLong(toks[i]);
+        if (v == NULL) {
+            Py_CLEAR(list);
+            break;
+        }
+        PyList_SET_ITEM(list, i, v);
+    }
+    PyMem_Free(toks);
+    return list;
 }
 
 static PyObject *
@@ -640,22 +799,18 @@ make_result(PyObject *text, const char *reason, Py_ssize_t n_prompt, Py_ssize_t 
 }
 
 static PyObject *
-Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
+generate_impl(ModelObject *self, PyObject *args, PyObject *kwds)
 {
-    ModelObject *self = (ModelObject *)op;
     static char *kwlist[] = {"prompt", "max_tokens", "temperature", "top_p",
                              "top_k", "min_p", "stop", "seed", NULL};
     PyObject *prompt_arg;
     PyObject *max_tokens_obj = NULL, *stop_obj = NULL, *seed_obj = NULL;
     double temperature = 0.8, top_p = 0.95, min_p = 0.05;
     int top_k = 40;
-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O!|$OddidOO:generate", kwlist,
-                                     &PyUnicode_Type, &prompt_arg,
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O|$OddidOO:generate", kwlist,
+                                     &prompt_arg,
                                      &max_tokens_obj, &temperature, &top_p,
                                      &top_k, &min_p, &stop_obj, &seed_obj)) {
-        return NULL;
-    }
-    if (check_open(self) < 0) {
         return NULL;
     }
 
@@ -691,10 +846,12 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
     if (seed_obj != NULL && seed_obj != Py_None) {
         unsigned long long s = PyLong_AsUnsignedLongLong(seed_obj);
         if (s == (unsigned long long)-1 && PyErr_Occurred()) {
-            PyErr_Clear();
-            PyErr_SetString(PyExc_ValueError,
-                            "seed must be None or an integer in [0, 2**32)");
-            return NULL;
+            if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                PyErr_Clear();
+                PyErr_SetString(PyExc_ValueError,
+                                "seed must be None or an integer in [0, 2**32)");
+            }
+            return NULL;   /* anything else (a float, say) stays a TypeError */
         }
         if (s > UINT32_MAX) {
             PyErr_SetString(PyExc_ValueError,
@@ -710,16 +867,10 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         return NULL;
     }
 
-    Py_ssize_t plen;
-    const char *ptext = PyUnicode_AsUTF8AndSize(prompt_arg, &plen);
-    if (ptext == NULL) {
-        goto fail_stops;
-    }
-    /* Tokenize as the Gemma prompt expects: the beginning-of-sequence token
-       is written into the prompt text, so none is added; special tokens in
-       the text are parsed. */
+    /* The beginning-of-sequence token is part of the prompt (the renderer
+       writes it), so none is added here. */
     llama_token *prompt = NULL;
-    Py_ssize_t n_prompt = tokenize_text(self, ptext, plen, 0, 1, &prompt);
+    Py_ssize_t n_prompt = prompt_to_tokens(self, prompt_arg, &prompt);
     if (n_prompt < 0) {
         goto fail_stops;
     }
@@ -788,8 +939,6 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         goto done;
     }
 
-    self->busy = 1;
-
     /* Decode the part of the prompt not already in the cache. */
     uint32_t n_batch = llama_n_batch(self->ctx);
     if (n_batch == 0) {
@@ -800,11 +949,16 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         int32_t chunk = (int32_t)((n_prompt - pos) < (Py_ssize_t)n_batch
                                   ? (n_prompt - pos) : (Py_ssize_t)n_batch);
         int32_t rc;
+        if (atomic_load(&self->cancel)) {
+            goto cancelled;
+        }
         Py_BEGIN_ALLOW_THREADS
         rc = llama_decode(self->ctx, llama_batch_get_one(prompt + pos, chunk));
         Py_END_ALLOW_THREADS
         if (rc != 0) {
-            self->busy = 0;
+            if (atomic_load(&self->cancel)) {
+                goto cancelled;
+            }
             cache_reset(self);
             PyErr_Format(PyExc_RuntimeError,
                          "the engine failed to process the prompt (code %d)", rc);
@@ -814,7 +968,6 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         pos += chunk;
         self->cache_len = pos;
         if (PyErr_CheckSignals() < 0) {
-            self->busy = 0;
             cache_reset(self);
             goto done;
         }
@@ -826,6 +979,9 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         int eog;
         char piece[128];
         int32_t plen_piece;
+        if (atomic_load(&self->cancel)) {
+            goto cancelled;
+        }
         Py_BEGIN_ALLOW_THREADS
         tok = llama_sampler_sample(smpl, self->ctx, -1);
         eog = llama_vocab_is_eog(self->vocab, tok);
@@ -841,21 +997,25 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
             int32_t need = -plen_piece;
             char *big = PyMem_Malloc((size_t)need);
             if (big == NULL) {
-                self->busy = 0;
                 PyErr_NoMemory();
                 goto done;
             }
             int32_t n2 = llama_token_to_piece(self->vocab, tok, big, need, 0, true);
+            if (n2 < 0) {
+                PyMem_Free(big);
+                cache_reset(self);
+                PyErr_Format(PyExc_RuntimeError,
+                             "the engine could not render token %d as text", (int)tok);
+                goto done;
+            }
             if (n2 > 0 && buf_append(&out, big, n2) < 0) {
                 PyMem_Free(big);
-                self->busy = 0;
                 PyErr_NoMemory();
                 goto done;
             }
             PyMem_Free(big);
         }
         else if (plen_piece > 0 && buf_append(&out, piece, plen_piece) < 0) {
-            self->busy = 0;
             PyErr_NoMemory();
             goto done;
         }
@@ -887,7 +1047,9 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         rc = llama_decode(self->ctx, llama_batch_get_one(&tok, 1));
         Py_END_ALLOW_THREADS
         if (rc != 0) {
-            self->busy = 0;
+            if (atomic_load(&self->cancel)) {
+                goto cancelled;
+            }
             cache_reset(self);
             PyErr_Format(PyExc_RuntimeError,
                          "the engine failed while generating (code %d)", rc);
@@ -895,12 +1057,37 @@ Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
         }
         self->cache[self->cache_len++] = tok;
         if (PyErr_CheckSignals() < 0) {
-            self->busy = 0;
             goto done;
         }
     }
-    self->busy = 0;
+    /* A reply cut off by the token or context limit can end inside a
+       multi-byte character; drop the incomplete bytes rather than emit a
+       replacement character. */
+    if (out.len > 0 && (reason[0] == 'l' || reason[0] == 'c')) {   /* "length", "context" */
+        Py_ssize_t back = 0;
+        while (back < 4 && out.len - back > 0) {
+            unsigned char c = (unsigned char)out.data[out.len - 1 - back];
+            if ((c & 0xC0) == 0x80) {          /* continuation byte: look further back */
+                back++;
+                continue;
+            }
+            if (c >= 0xC0) {                   /* a lead byte: complete only if enough bytes follow */
+                Py_ssize_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+                if (back + 1 < need) {
+                    out.len = out.len - 1 - back;
+                    out.data[out.len] = '\0';
+                }
+            }
+            break;
+        }
+    }
     ok = 1;
+    goto done;
+
+cancelled:
+    cache_reset(self);
+    PyErr_SetString(PyExc_RuntimeError,
+                    "generation cancelled: the interpreter is exiting");
 
 done:
     if (smpl != NULL) {
@@ -922,6 +1109,22 @@ fail_stops:
     PyMem_Free(stops);
     Py_XDECREF(stop_keep);
     return NULL;
+}
+
+static PyObject *
+Model_generate(PyObject *op, PyObject *args, PyObject *kwds)
+{
+    ModelObject *self = (ModelObject *)op;
+    if (check_open(self) < 0) {
+        return NULL;
+    }
+    /* Mark the model in use before anything else runs: argument conversion
+       can execute Python code (an __index__, an iterator), and another thread
+       must not be able to close the model, or start a second call, meanwhile. */
+    self->busy = 1;
+    PyObject *result = generate_impl(self, args, kwds);
+    self->busy = 0;
+    return result;
 }
 
 /* ---- attributes ------------------------------------------------------- */
@@ -984,9 +1187,12 @@ PyDoc_STRVAR(generate_doc,
 "generate(prompt, *, max_tokens=None, temperature=0.8, top_p=0.95, top_k=40,\n"
 "         min_p=0.05, stop=(), seed=None) -> (text, stop_reason)\n"
 "\n"
-"Complete a prompt string.  The prompt is tokenized with special tokens\n"
-"parsed and no token added, so a beginning-of-sequence token must be in the\n"
-"text.  temperature=0 is greedy.  stop is a string or sequence of strings;\n"
+"Complete a prompt.  A str prompt is tokenized with special tokens parsed and\n"
+"no token added, so a beginning-of-sequence token must be in the text.  A\n"
+"prompt can instead be a sequence of token ids and (text, special) pairs;\n"
+"text is tokenized on its own, parsing special-token text only if special is\n"
+"true, so untrusted content can be passed as plain text.\n"
+"temperature=0 is greedy.  stop is a string or sequence of strings;\n"
 "the text ends before the first one found.  stop_reason is 'eos' (an\n"
 "end-of-generation token), 'stop' (a stop string), 'length' (max_tokens) or\n"
 "'context' (the context is full).  The result also has prompt_tokens and\n"
@@ -999,6 +1205,9 @@ static PyMethodDef Model_methods[] = {
      METH_VARARGS | METH_KEYWORDS, tokenize_doc},
     {"generate", (PyCFunction)(void (*)(void))Model_generate,
      METH_VARARGS | METH_KEYWORDS, generate_doc},
+    {"tokenize_prompt", Model_tokenize_prompt, METH_O,
+     "tokenize_prompt(prompt) -> list[int]: the tokens generate() would use for a prompt "
+     "(a str, or a sequence of token ids and (text, special) pairs)."},
     {"metadata", Model_metadata, METH_O,
      "metadata(key) -> str | None: a GGUF metadata value as a string."},
     {"__enter__", Model_enter, METH_NOARGS, NULL},
@@ -1074,11 +1283,34 @@ PyDoc_STRVAR(devices_doc,
 static PyObject *
 mod_close_all(PyObject *module, PyObject *Py_UNUSED(ignored))
 {
-    /* Called at interpreter exit.  Free every model still open. */
+    /* Called at interpreter exit.  A call running in another thread (a daemon
+       thread, say) is asked to stop, and given up to five seconds to do so
+       with the GIL released; freeing the model under it, or letting the
+       process exit while the engine is mid-decode, aborts in the GPU
+       teardown.  Then every model still open is freed. */
+    int any_busy = 0;
+    for (ModelObject *m = open_models; m != NULL; m = m->next) {
+        if (m->busy) {
+            atomic_store(&m->cancel, 1);
+            any_busy = 1;
+        }
+    }
+    for (int waited = 0; any_busy && waited < 100; waited++) {
+        Py_BEGIN_ALLOW_THREADS
+        struct timespec ts = {0, 50 * 1000 * 1000};
+        nanosleep(&ts, NULL);
+        Py_END_ALLOW_THREADS
+        any_busy = 0;
+        for (ModelObject *m = open_models; m != NULL; m = m->next) {
+            if (m->busy) {
+                any_busy = 1;
+            }
+        }
+    }
     while (open_models != NULL) {
         ModelObject *m = open_models;
         if (m->busy) {
-            /* a generation is running in another thread; leave it */
+            /* it did not stop in time; leave it rather than free it in use */
             registry_remove(m);
             continue;
         }
@@ -1120,15 +1352,29 @@ static PyStructSequence_Desc result_desc = {
 static int
 module_exec(PyObject *module)
 {
-    Model_Type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &Model_spec, NULL);
-    if (Model_Type == NULL
-        || PyModule_AddType(module, Model_Type) < 0) {
+    /* The types are made once and reused if the module is imported again
+       (after being dropped from sys.modules), so re-importing leaks nothing
+       and the exit handler is registered once. */
+    if (Model_Type == NULL) {
+        Model_Type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &Model_spec, NULL);
+        if (Model_Type == NULL) {
+            return -1;
+        }
+    }
+    if (PyModule_AddType(module, Model_Type) < 0) {
         return -1;
     }
-    Result_Type = PyStructSequence_NewType(&result_desc);
-    if (Result_Type == NULL
-        || PyModule_AddType(module, Result_Type) < 0) {
+    if (Result_Type == NULL) {
+        Result_Type = PyStructSequence_NewType(&result_desc);
+        if (Result_Type == NULL) {
+            return -1;
+        }
+    }
+    if (PyModule_AddType(module, Result_Type) < 0) {
         return -1;
+    }
+    if (atexit_registered) {
+        return 0;
     }
     /* Close open models before the interpreter, and with it the C runtime
        and the GPU device, goes away. */
@@ -1145,12 +1391,15 @@ module_exec(PyObject *module)
         return -1;
     }
     Py_DECREF(res);
+    atexit_registered = 1;
     return 0;
 }
 
 static PyModuleDef_Slot module_slots[] = {
     {Py_mod_exec, module_exec},
     {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+    /* Models are guarded by the GIL; free-threaded builds are not supported. */
+    {Py_mod_gil, Py_MOD_GIL_USED},
     {0, NULL}
 };
 
