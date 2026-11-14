@@ -144,10 +144,6 @@ typedef struct PyConfig {
     int tracemalloc;
     int perf_profiling;
     int remote_debug;
-    int ophis_smart_errors;
-    int ophis_live_heal;
-    int ophis_workbench;
-    int ophis_disable_workbench;
     int import_time;
     int code_debug_ranges;
     int show_ref_count;
@@ -222,6 +218,12 @@ typedef struct PyConfig {
 
     /* --- Set by Py_Main() -------------------------- */
     wchar_t *sys_path_0;
+
+    /* --- Ophis startup switches (read-only; see Python/initconfig.c) ---- */
+    int ophis_smart_errors;
+    int ophis_live_heal;
+    int ophis_workbench;
+    int ophis_disable_workbench;
 
     /* --- Private fields ---------------------------- */
 

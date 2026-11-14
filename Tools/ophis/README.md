@@ -79,7 +79,7 @@ except empty, `0`, `false`, `no` or `off` disables the workbench, and if the
 variable and the option disagree, disabled wins. Under `-E` and `-I` the three
 enabling variables are ignored (the `-X` options are not, being on the command
 line), but `OPHIS_DISABLE_WORKBENCH` is still read, so that the off switch fails
-safe. A program that embeds Python reads the environment like `python` does with
+safe. The start-up error shows the offending value; blanks around a value are ignored. A program that embeds Python reads the environment like `python` does with
 the normal configuration; the isolated configuration leaves all four off.
 
 When an enabling switch is on, the interpreter imports the private module
@@ -100,6 +100,13 @@ interpreter was started with `-E` or `-I`; the default. They are `OPHIS_BRAIN`,
 workbench's `OPHIS_WORKBENCH_WAIT`, `_TIMEOUT`, `_SOCKET`, `_FAILURES` and
 `_BREAKPOINT`. `./python.exe --help-xoptions` and `--help-env` list them.
 
+A bare `-X ophis_<name>` means on for the boolean options (`sealed`, `persist`,
+`workbench_failures`, `workbench_breakpoint`) and is an error for the others
+(`brain`, `model`, `models_dir`, `workbench_wait`, `workbench_timeout`,
+`workbench_socket`), raised where the option is read and naming it. One library
+option fails safe: `OPHIS_SEALED` is honoured even under `-E` and `-I`, like
+`OPHIS_DISABLE_WORKBENCH`; no other variable is.
+
 ## The workbench
 
 The workbench lets an outside operator answer for a live Ophis process that is
@@ -116,7 +123,10 @@ The workbench can be ruled out of a deployment:
 - `OPHIS_DISABLE_WORKBENCH=1` in the environment: the process never parks or
   connects, whatever else is set. It is honoured even under `-E` and `-I`. It is
   read once, at startup; code in the process cannot undo it by changing
-  `os.environ`.
+  `os.environ`. The switch protects against the
+  environment, the command line and library code that calls the workbench; it
+  does not protect against arbitrary code already running in the process, which
+  can replace Python-level objects.
 - `python -X ophis_disable_workbench`: the same.
 - `Tools/ophis/build.sh --without-workbench`: the installed distribution has no
   `ophis.workbench` package and no tests for it, and importing it raises an

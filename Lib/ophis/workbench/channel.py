@@ -85,7 +85,8 @@ def default_socket_path(directory: str) -> str:
     """The socket for a project directory: `.ophis/workbench.sock` under it, or,
     when that path would be too long for a Unix socket, a short one in the
     temporary directory named by a hash of the project directory:
-    <tempdir>/ophis-<uid>/<first 16 hex of sha256(directory)>.sock. The tool
+    <tempdir>/ophis-<uid>/<first 16 hex of sha256(directory)>.sock, or, when even
+    that is too long (a long TMPDIR), /tmp/ophis-<uid>/<same>.sock. The tool
     (scripts/workbench_mcp.py in the examples repository) computes it the same way;
     keep the two identical."""
     directory = os.path.abspath(directory)
@@ -93,7 +94,11 @@ def default_socket_path(directory: str) -> str:
     if len(os.fsencode(path)) <= _MAX_PATH:
         return path
     digest = hashlib.sha256(os.fsencode(directory)).hexdigest()[:16]
-    return os.path.join(tempfile.gettempdir(), f"ophis-{os.geteuid()}", digest + ".sock")
+    for base in (tempfile.gettempdir(), "/tmp"):
+        path = os.path.join(base, f"ophis-{os.geteuid()}", digest + ".sock")
+        if len(os.fsencode(path)) <= _MAX_PATH:
+            return path
+    return path        # nothing fits: the caller reports the path as too long
 
 
 def remember_default_path() -> str:

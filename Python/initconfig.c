@@ -2159,29 +2159,56 @@ config_init_remote_debug(PyConfig *config)
 }
 
 /* Ophis startup switches.  The three enabling switches take 1/true/yes/on or
-   0/false/no/off in any letter case; unset or empty is off; a -X option with
-   no value is on; -X wins over the variable; anything else is an error.  See
+   0/false/no/off in any letter case, with blanks around the value ignored;
+   unset or empty is off; a -X option with no value is on; -X wins over the
+   variable; anything else is an error that shows the value.  See
    config_init_ophis_disable_workbench() for the fourth. */
+
+#define OPHIS_VALUE_MAX 40
+
+/* Copy a value into buf as printable ASCII (anything else becomes '?'),
+   at most OPHIS_VALUE_MAX characters.  Returns 0 if the whole value fit. */
+static int
+ophis_copy_value(const char *text, const wchar_t *wtext, char *buf)
+{
+    size_t n = 0;
+    int complete = 1;
+    for (size_t i = 0; ; i++) {
+        unsigned long c = text ? (unsigned char)text[i] : (unsigned long)wtext[i];
+        if (c == 0) {
+            break;
+        }
+        if (n >= OPHIS_VALUE_MAX) {
+            complete = 0;
+            break;
+        }
+        buf[n++] = ((c >= 0x20 && c < 0x7f) || c == '\t' || c == '\n' || c == '\r')
+                   ? (char)c : '?';
+    }
+    buf[n] = '\0';
+    return complete ? 0 : -1;
+}
 
 static int
 ophis_parse_bool(const char *text, int *result)
 {
-    while (*text == ' ' || *text == '\t') {
+    while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') {
         text++;
+    }
+    size_t len = strlen(text);
+    while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t'
+                       || text[len - 1] == '\n' || text[len - 1] == '\r')) {
+        len--;
     }
     char buf[8];
-    size_t n = 0;
-    while (*text && n < sizeof(buf) - 1) {
-        char c = *text++;
-        buf[n++] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
-    }
-    while (*text == ' ' || *text == '\t') {
-        text++;
-    }
-    if (*text != '\0') {
+    if (len == 0 || len >= sizeof(buf)) {
         return -1;
     }
-    buf[n] = '\0';
+    for (size_t i = 0; i < len; i++) {
+        char c = text[i];
+        buf[i] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
+    }
+    buf[len] = '\0';
     if (strcmp(buf, "1") == 0 || strcmp(buf, "true") == 0
         || strcmp(buf, "yes") == 0 || strcmp(buf, "on") == 0) {
         *result = 1;
@@ -2195,31 +2222,48 @@ ophis_parse_bool(const char *text, int *result)
     return -1;
 }
 
+/* Parse a value held as char* (text) or wchar_t* (wtext).  On failure fills
+   shown with a printable form of it for the error message. */
 static int
-ophis_parse_bool_wide(const wchar_t *text, int *result)
+ophis_parse_value(const char *text, const wchar_t *wtext, int *result, char *shown)
 {
-    char buf[32];
-    size_t i = 0;
-    for (; text[i]; i++) {
-        if (i >= sizeof(buf) - 1 || text[i] > 127) {
-            return -1;
-        }
-        buf[i] = (char)text[i];
+    int complete = ophis_copy_value(text, wtext, shown);
+    if (complete < 0) {
+        return -1;
     }
-    buf[i] = '\0';
-    return ophis_parse_bool(buf, result);
+    return ophis_parse_bool(shown, result);
+}
+
+static PyStatus
+ophis_invalid_value(const char *prefix, const char *shown)
+{
+    /* The message must outlive the status; startup is about to stop, so a
+       static buffer is enough. */
+    static char message[160];
+    char clean[OPHIS_VALUE_MAX + 1];
+    size_t i = 0;
+    for (; shown[i] && i < OPHIS_VALUE_MAX; i++) {
+        clean[i] = ((unsigned char)shown[i] < 0x20) ? '?' : shown[i];
+    }
+    clean[i] = '\0';
+    shown = clean;
+    PyOS_snprintf(message, sizeof(message),
+                  "%s=%s: invalid value (expected 1, true, yes, on, 0, false, no or off)",
+                  prefix, shown);
+    return _PyStatus_ERR(message);
 }
 
 static PyStatus
 config_init_ophis_switch(PyConfig *config, int *field,
                          const char *envname, wchar_t *xname,
-                         const char *errmsg_env, const char *errmsg_x)
+                         const char *xprefix)
 {
     int value = 0;
+    char shown[OPHIS_VALUE_MAX + 1];
     const char *env = config_get_env(config, envname);
     if (env && *env) {
-        if (ophis_parse_bool(env, &value) < 0) {
-            return _PyStatus_ERR(errmsg_env);
+        if (ophis_parse_value(env, NULL, &value, shown) < 0) {
+            return ophis_invalid_value(envname, shown);
         }
     }
     const wchar_t *xoption = config_get_xoption(config, xname);
@@ -2228,8 +2272,8 @@ config_init_ophis_switch(PyConfig *config, int *field,
         if (!sep) {
             value = 1;
         }
-        else if (ophis_parse_bool_wide(sep + 1, &value) < 0) {
-            return _PyStatus_ERR(errmsg_x);
+        else if (ophis_parse_value(NULL, sep + 1, &value, shown) < 0) {
+            return ophis_invalid_value(xprefix, shown);
         }
     }
     *field = value;
@@ -2247,7 +2291,7 @@ static int
 ophis_disable_value(const char *text)
 {
     int value;
-    while (*text == ' ' || *text == '\t') {
+    while (*text == ' ' || *text == '\t' || *text == '\n' || *text == '\r') {
         text++;
     }
     if (*text == '\0') {
@@ -2276,19 +2320,10 @@ config_init_ophis_disable_workbench(PyConfig *config)
             disabled = 1;
         }
         else {
-            char buf[32];
-            size_t i = 0;
-            int ok = 1;
-            for (; sep[1 + i]; i++) {
-                if (i >= sizeof(buf) - 1 || sep[1 + i] > 127) {
-                    ok = 0;
-                    break;
-                }
-                buf[i] = (char)sep[1 + i];
-            }
-            buf[ok ? i : 0] = '\0';
-            /* A value that cannot be read counts as "disable". */
-            if (!ok || ophis_disable_value(buf)) {
+            char shown[OPHIS_VALUE_MAX + 1];
+            int complete = ophis_copy_value(NULL, sep + 1, shown);
+            /* A value that is too long to read counts as "disable". */
+            if (complete < 0 || ophis_disable_value(shown)) {
                 disabled = 1;
             }
         }
@@ -2303,27 +2338,21 @@ config_init_ophis(PyConfig *config)
     PyStatus status;
     if (config->ophis_smart_errors < 0) {
         status = config_init_ophis_switch(config, &config->ophis_smart_errors,
-            "OPHIS_SMART_ERRORS", L"ophis_smart_errors",
-            "OPHIS_SMART_ERRORS=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)",
-            "-X ophis_smart_errors=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)");
+            "OPHIS_SMART_ERRORS", L"ophis_smart_errors", "-X ophis_smart_errors");
         if (_PyStatus_EXCEPTION(status)) {
             return status;
         }
     }
     if (config->ophis_live_heal < 0) {
         status = config_init_ophis_switch(config, &config->ophis_live_heal,
-            "OPHIS_LIVE_HEAL", L"ophis_live_heal",
-            "OPHIS_LIVE_HEAL=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)",
-            "-X ophis_live_heal=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)");
+            "OPHIS_LIVE_HEAL", L"ophis_live_heal", "-X ophis_live_heal");
         if (_PyStatus_EXCEPTION(status)) {
             return status;
         }
     }
     if (config->ophis_workbench < 0) {
         status = config_init_ophis_switch(config, &config->ophis_workbench,
-            "OPHIS_WORKBENCH", L"ophis_workbench",
-            "OPHIS_WORKBENCH=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)",
-            "-X ophis_workbench=V: V is invalid (expected 1, true, yes, on, 0, false, no or off)");
+            "OPHIS_WORKBENCH", L"ophis_workbench", "-X ophis_workbench");
         if (_PyStatus_EXCEPTION(status)) {
             return status;
         }

@@ -17,9 +17,15 @@ handler; nothing listens until the process parks.
 import sys
 
 
+def _say(text):
+    # With no stderr, say nothing: print(file=None) would use stdout and put
+    # the diagnostic into the program's output.
+    if sys.stderr is not None:
+        print(text, file=sys.stderr)
+
+
 def _report(what, exc):
-    print(f"ophis: startup activation failed ({what}: {type(exc).__name__}: {exc})",
-          file=sys.stderr)
+    _say(f"ophis: startup activation failed ({what}: {type(exc).__name__}: {exc})")
 
 
 def activate():
@@ -46,4 +52,4 @@ def activate():
             enable()
         except Exception as e:
             # Left out of the build, or disabled by OPHIS_DISABLE_WORKBENCH.
-            print(f"ophis workbench: not started ({e})", file=sys.stderr)
+            _say(f"ophis workbench: not started ({e})")

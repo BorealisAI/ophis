@@ -49,6 +49,7 @@ from __future__ import annotations
 import sys
 import threading
 
+from ophis import runtime
 from ophis.resolve import FailureContext, Resolve, caught_by_c_caller, would_be_caught
 from ophis.workbench import channel
 from ophis.workbench import session as S
@@ -215,8 +216,8 @@ class _Installed:
 
 
 def _flag_default(name: str, default: bool) -> bool:
-    v = channel.workbench_env(name)
-    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
+    # A boolean option: a bare `-X ophis_workbench_failures` means on.
+    return runtime.flag(name[len("OPHIS_"):], default)
 
 
 def _main_thread_only(handler):

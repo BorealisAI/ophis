@@ -72,7 +72,13 @@ class OphisTestCase(unittest.TestCase):
     def tmp_path(self):
         path = self.__dict__.get("_tmp_path")
         if path is None:
-            path = pathlib.Path(tempfile.mkdtemp(prefix="test_ophis_")).resolve()
+            # Short on purpose: a Unix socket path is limited to about 100
+            # bytes, and a parallel regrtest worker's own temporary directory
+            # can be longer than that.
+            base = tempfile.gettempdir()
+            if len(base) > 30 and os.path.isdir("/tmp"):
+                base = "/tmp"
+            path = pathlib.Path(tempfile.mkdtemp(prefix="oph_", dir=base)).resolve()
             self.addCleanup(shutil.rmtree, path, ignore_errors=True)
             self._tmp_path = path
         return path
@@ -137,15 +143,42 @@ class OphisTestCase(unittest.TestCase):
             self._env_guard = env
         return env
 
-    def setenv(self, name, value):
+    # OPHIS_* library options are not read from the environment when the test
+    # suite itself runs under -E (as `make test` and --fast-ci do), so setenv and
+    # delenv on one also make a scoped runtime override with the same value.
+    # The four startup switches are not options (they are fixed at startup).
+    _STARTUP_SWITCHES = ("SMART_ERRORS", "LIVE_HEAL", "WORKBENCH", "DISABLE_WORKBENCH")
+
+    def _option_name(self, name):
+        if name.startswith("OPHIS_") and name[6:] not in self._STARTUP_SWITCHES:
+            return name[6:]
+        return None
+
+    def _override_option(self, option, value):
+        from ophis import runtime
+        self.enterContext(runtime.overriding(option, value))
+
+    def _raw_setenv(self, name, value):
         self._env().set(name, str(value))
 
-    def delenv(self, name, *, raising=True):
+    def _raw_delenv(self, name, *, raising=True):
         if name not in os.environ:
             if raising:
                 raise KeyError(name)
             return
         self._env().unset(name)
+
+    def setenv(self, name, value):
+        self._raw_setenv(name, value)
+        option = self._option_name(name)
+        if option:
+            self._override_option(option, str(value))
+
+    def delenv(self, name, *, raising=True):
+        self._raw_delenv(name, raising=raising)
+        option = self._option_name(name)
+        if option:
+            self._override_option(option, None)        # None: unset, so the default
 
     def set_workbench_disabled(self, disabled=True):
         """Make the workbench guard see the startup switch OPHIS_DISABLE_WORKBENCH

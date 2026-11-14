@@ -156,6 +156,7 @@ Objects/longobject.c	-	Int_InfoType	-
 Python/errors.c	-	UnraisableHookArgsType	-
 Python/sysmodule.c	-	AsyncGenHooksType	-
 Python/sysmodule.c	-	FlagsType	-
+Python/sysmodule.c	-	OphisConfigType	-
 Python/sysmodule.c	-	Hash_InfoType	-
 Python/sysmodule.c	-	VersionInfoType	-
 Python/thread.c	-	ThreadInfoType	-

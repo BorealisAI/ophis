@@ -37,6 +37,21 @@ _STARTUP_FIELDS = {
 }
 _TRUE = ("1", "true", "yes", "on")
 
+# Options that fail safe: their variable is read even when the interpreter was
+# started with -E or -I, because ignoring it would silently run with less
+# protection than the operator asked for. SEALED stops posit calling a brain;
+# the only other such switch, OPHIS_DISABLE_WORKBENCH, is read by the
+# interpreter itself (Python/initconfig.c). No other variable belongs here.
+FAIL_SAFE_OPTIONS = frozenset({"SEALED"})
+
+
+class OptionError(RuntimeError):
+    """An option was given in a form that makes no sense for it."""
+
+
+def _environment_applies(name: str) -> bool:
+    return name in FAIL_SAFE_OPTIONS or not sys.flags.ignore_environment
+
 
 def _xoption(name: str):
     """The -X ophis_<name> option: its string value, True when given bare, or
@@ -46,15 +61,21 @@ def _xoption(name: str):
 
 def option(name: str, default: str | None = None) -> str | None:
     """Read the library option `OPHIS_<NAME>` as a string: a scoped override
-    made with `overriding`, else `-X ophis_<name>=VALUE` (a bare `-X
-    ophis_<name>` reads as the empty string), else the variable unless the
-    interpreter was started with -E or -I, else `default`."""
+    made with `overriding`, else `-X ophis_<name>=VALUE`, else the variable
+    unless the interpreter was started with -E or -I (except the fail-safe
+    options, FAIL_SAFE_OPTIONS), else `default`. A bare `-X ophis_<name>` has
+    no value, which is meaningless for a string option: it raises OptionError
+    naming the option. (Boolean options are read with `flag`, where a bare -X
+    means on.)"""
     if name in _overrides:
-        return _overrides[name]
+        value = _overrides[name]
+        return default if value is None else value      # None: made unset
     x = _xoption(name)
     if x is not None:
-        return "" if x is True else str(x)
-    if not sys.flags.ignore_environment:
+        if x is True:
+            raise OptionError(f"-X ophis_{name.lower()} needs a value: -X ophis_{name.lower()}=...")
+        return str(x)
+    if _environment_applies(name):
         value = os.environ.get("OPHIS_" + name)
         if value is not None:
             return value
@@ -89,17 +110,23 @@ def flag(name: str, default: bool = False) -> bool:
     wins. For the four startup switches the next source is the interpreter's
     startup configuration (`sys._ophis_config`), which does not follow later
     changes to `os.environ`. For every other flag: `-X ophis_<name>` (bare
-    means on, else 1/true/yes/on is on), then the variable unless -E or -I,
-    then `default`. Truthy values: 1, true, yes, on."""
+    means on, else 1/true/yes/on is on), then the variable unless -E or -I
+    (except the fail-safe options, FAIL_SAFE_OPTIONS), then `default`. Truthy
+    values: 1, true, yes, on."""
     if name in _overrides:
-        return bool(_overrides[name])
+        value = _overrides[name]
+        if value is None:                                # made unset
+            return default
+        if isinstance(value, str):                       # the way a variable is read
+            return value.strip().lower() in _TRUE
+        return bool(value)
     field = _STARTUP_FIELDS.get(name)
     if field is not None:
         return bool(getattr(sys._ophis_config, field))
     x = _xoption(name)
     if x is not None:
         return True if x is True else str(x).strip().lower() in _TRUE
-    if not sys.flags.ignore_environment:
+    if _environment_applies(name):
         value = os.environ.get("OPHIS_" + name)
         if value is not None:
             return value.strip().lower() in _TRUE

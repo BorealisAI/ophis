@@ -78,12 +78,34 @@ class ReadingTests(unittest.TestCase):
         for field, (var, xopt) in SWITCHES.items():
             r = config(env={var: "maybe"})
             self.assertNotEqual(r.returncode, 0, var)
-            self.assertIn(f"{var}=V", r.stderr)
+            self.assertIn(f"{var}=maybe: invalid value", r.stderr)
             r = config("-X", f"{xopt}=maybe")
             self.assertNotEqual(r.returncode, 0, xopt)
-            self.assertIn(f"-X {xopt}=V", r.stderr)
+            self.assertIn(f"-X {xopt}=maybe: invalid value", r.stderr)
             r = config("-X", f"{xopt}=")          # an empty -X value is not a value
             self.assertNotEqual(r.returncode, 0, xopt)
+
+    def test_an_invalid_value_is_shown_bounded_and_escaped(self):
+        r = config(env={"OPHIS_LIVE_HEAL": "x\x01\u00e9" + "y" * 200})
+        self.assertNotEqual(r.returncode, 0)
+        line = [l for l in r.stderr.splitlines() if "OPHIS_LIVE_HEAL=" in l][0]
+        self.assertIn("OPHIS_LIVE_HEAL=x??", line)
+        self.assertLess(len(line), 200)
+
+    def test_blanks_around_a_value_are_ignored(self):
+        for field, (var, xopt) in SWITCHES.items():
+            for value in ("1 ", " 1", "  true\t", " On "):
+                self.assertTrue(config(env={var: value})[field], (var, value))
+                self.assertTrue(config("-X", f"{xopt}={value}")[field], (xopt, value))
+            self.assertFalse(config(env={var: " off "})[field])
+        self.assertTrue(config(env={"OPHIS_DISABLE_WORKBENCH": "1 "})["disable_workbench"])
+        self.assertFalse(config(env={"OPHIS_DISABLE_WORKBENCH": " off "})["disable_workbench"])
+
+    def test_an_invalid_variable_is_an_error_even_with_a_valid_x_option(self):
+        # As for PYTHON_GIL and the other variables CPython checks.
+        r = config("-X", "ophis_workbench=1", env={"OPHIS_WORKBENCH": "maybe"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("OPHIS_WORKBENCH=maybe", r.stderr)
 
     def test_the_x_option_wins_over_the_variable(self):
         for field, (var, xopt) in SWITCHES.items():
@@ -230,6 +252,24 @@ class ActivationTests(unittest.TestCase):
         r = run(code=code, env={"OPHIS_DISABLE_WORKBENCH": "1"})
         self.assertEqual(r.stdout.split(), ["REFUSED", "sys"], r.stderr)
 
+    def test_with_no_stderr_nothing_reaches_the_program_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "ophis"
+            pkg.mkdir()
+            (pkg / "__init__.py").write_text("")
+            (pkg / "_startup.py").write_text("def activate():\n    raise ValueError('bad')\n")
+            # A closed stderr: sys.stderr is None. The real activation module's
+            # reporter is tested directly below.
+            r = subprocess.run([sys.executable, "-X", "ophis_smart_errors", "-c", "print('RAN')"],
+                               capture_output=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               env={**{k: v for k, v in os.environ.items() if not k.startswith("OPHIS_")},
+                                    "PYTHONPATH": d}, text=True)
+        self.assertEqual(r.stdout.strip(), "RAN")
+        code = ("import sys, ophis._startup as s\nsys.stderr = None\n"
+                "s._report('x', ValueError('boom')); s._say('line'); print('END')")
+        r = run(code=code)
+        self.assertEqual(r.stdout.strip(), "END")
+
     def test_a_missing_ophis_package_is_silent(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "ophis").mkdir()
@@ -312,13 +352,19 @@ class DistributionTests(unittest.TestCase):
 
 # -- the library options ----------------------------------------------------------------
 
+needs_env = unittest.skipIf(sys.flags.ignore_environment,
+                            "reads the environment; the -E case is covered by subprocess tests")
+
 LIBRARY_OPTIONS = ("BRAIN", "SEALED", "MODEL", "MODELS_DIR", "PERSIST", "WORKBENCH_WAIT",
                    "WORKBENCH_TIMEOUT", "WORKBENCH_SOCKET", "WORKBENCH_FAILURES", "WORKBENCH_BREAKPOINT")
 
 
 class OptionReadingTests(OphisTestCase):
     """runtime.option / runtime.flag: override, then -X, then the variable
-    (unless -E or -I), then the default."""
+    (unless -E or -I), then the default. These set the real environment."""
+
+    setenv = OphisTestCase._raw_setenv
+    delenv = OphisTestCase._raw_delenv
 
     def setUp(self):
         super().setUp()
@@ -326,6 +372,7 @@ class OptionReadingTests(OphisTestCase):
             self.delenv(f"OPHIS_{name}", raising=False)
         self.setattr(sys, "_xoptions", {k: v for k, v in sys._xoptions.items() if not k.startswith("ophis_")})
 
+    @needs_env
     def test_the_four_steps_for_every_option(self):
         from ophis import runtime
         for name in LIBRARY_OPTIONS:
@@ -344,12 +391,49 @@ class OptionReadingTests(OphisTestCase):
                 self.delenv(f"OPHIS_{name}")
                 self.assertEqual(runtime.option(name, "dflt"), "dflt")
 
-    def test_a_bare_x_option_reads_as_empty_for_option_and_on_for_flag(self):
+    def test_a_bare_x_option_is_on_for_booleans_and_an_error_for_the_rest(self):
         from ophis import runtime
-        sys._xoptions["ophis_persist"] = True
-        self.assertEqual(runtime.option("PERSIST"), "")
-        self.assertIs(runtime.flag("PERSIST"), True)
+        from ophis.workbench import entry
+        booleans = ("SEALED", "PERSIST", "WORKBENCH_FAILURES", "WORKBENCH_BREAKPOINT")
+        for name in booleans:
+            sys._xoptions["ophis_" + name.lower()] = True
+            self.assertIs(runtime.flag(name), True, name)
+            self.assertIs(runtime.flag(name, True), True, name)
+            del sys._xoptions["ophis_" + name.lower()]
+        for name in booleans[2:]:
+            sys._xoptions["ophis_" + name.lower()] = True
+            self.assertIs(entry._flag_default("OPHIS_" + name, False), True, name)
+            del sys._xoptions["ophis_" + name.lower()]
+        for name in ("BRAIN", "MODEL", "MODELS_DIR", "WORKBENCH_WAIT", "WORKBENCH_TIMEOUT", "WORKBENCH_SOCKET"):
+            sys._xoptions["ophis_" + name.lower()] = True
+            with self.assertRaises(runtime.OptionError) as cm:
+                runtime.option(name)
+            self.assertIn("-X ophis_" + name.lower(), str(cm.exception))
+            del sys._xoptions["ophis_" + name.lower()]
 
+    def test_a_bare_x_boolean_turns_the_workbench_features_on_in_a_process(self):
+        code = ("from ophis.workbench import entry\n"
+                "print(entry._flag_default('OPHIS_WORKBENCH_FAILURES', True),"
+                " entry._flag_default('OPHIS_WORKBENCH_BREAKPOINT', True))")
+        r = run("-X", "ophis_workbench_failures", "-X", "ophis_workbench_breakpoint", code=code)
+        self.assertEqual(r.stdout.strip(), "True True", r.stderr)
+
+    def test_sealed_is_honoured_under_E_and_I_and_nothing_else_is(self):
+        code = ("from ophis import runtime\n"
+                "print(runtime.flag('SEALED'), runtime.flag('PERSIST'), sorted(runtime.FAIL_SAFE_OPTIONS))")
+        env = {"OPHIS_SEALED": "1", "OPHIS_PERSIST": "1"}
+        self.assertEqual(run(code=code, env=env).stdout.split(None, 2)[:2], ["True", "True"])
+        for flag in ("-E", "-I"):
+            r = run(flag, code=code, env=env)
+            self.assertEqual(r.stdout.strip(), "True False ['SEALED']", (flag, r.stderr))
+
+    def test_sealed_under_I_really_refuses_posit(self):
+        code = ("from ophis.substrate import volition\nvolition.install(None)\n"
+                "print(volition._default_engine.sealed)")
+        r = run("-I", code=code, env={"OPHIS_SEALED": "true"})
+        self.assertEqual(r.stdout.strip(), "True", r.stderr)
+
+    @needs_env
     def test_flag_values(self):
         from ophis import runtime
         for value, expect in (("1", True), ("true", True), (" YES ", True), ("on", True),
@@ -363,6 +447,7 @@ class OptionReadingTests(OphisTestCase):
         self.setenv("OPHIS_PERSIST", "1")
         self.assertIs(runtime.flag("PERSIST"), False)          # -X wins over the variable
 
+    @needs_env
     def test_the_startup_switches_ignore_the_environment_and_xoptions_after_startup(self):
         from ophis import runtime
         before = {n: runtime.flag(n) for n in ("SMART_ERRORS", "LIVE_HEAL", "WORKBENCH", "DISABLE_WORKBENCH")}
@@ -375,6 +460,7 @@ class OptionReadingTests(OphisTestCase):
                 self.assertEqual(runtime.flag(name), not before[name], name)
             self.assertEqual(runtime.flag(name), before[name], name)
 
+    @needs_env
     def test_the_library_reads_go_through_it(self):
         from ophis import models
         from ophis.substrate import volition
@@ -394,6 +480,7 @@ class OptionReadingTests(OphisTestCase):
         volition.install(None)
         self.assertTrue(volition._default_engine.sealed)
 
+    @needs_env
     def test_the_workbench_options_go_through_it(self):
         from ophis.workbench import channel, entry
         sys._xoptions["ophis_workbench_wait"] = "always"

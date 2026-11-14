@@ -322,12 +322,24 @@ class ChannelFixTests(OphisTestCase):
     def test_a_long_default_path_falls_back_to_a_short_one_in_the_temp_directory(self):
         import hashlib
         import tempfile
-        short = self.tmp_path
-        self.assertEqual(channel.default_socket_path(str(short)), str(short / ".ophis" / "workbench.sock"))
-        deep = short / ("d" * 100)
-        got = channel.default_socket_path(str(deep))
-        digest = hashlib.sha256(os.fsencode(str(deep))).hexdigest()[:16]
-        self.assertEqual(got, os.path.join(tempfile.gettempdir(), f"ophis-{os.geteuid()}", digest + ".sock"))
+        # Fixed directories, not tmp_path: a test worker's own temporary directory may be long.
+        self.setattr(tempfile, "gettempdir", lambda: "/tmp/ophis-test-tmp")
+        short = "/tmp/ophis-test-project"
+        self.assertEqual(channel.default_socket_path(short), short + "/.ophis/workbench.sock")
+        deep = short + "/" + "d" * 100
+        got = channel.default_socket_path(deep)
+        digest = hashlib.sha256(os.fsencode(deep)).hexdigest()[:16]
+        self.assertEqual(got, os.path.join("/tmp/ophis-test-tmp", f"ophis-{os.geteuid()}", digest + ".sock"))
+        self.assertLessEqual(len(os.fsencode(got)), channel._MAX_PATH)
+
+    def test_when_the_temp_directory_is_also_too_long_the_last_resort_is_tmp(self):
+        import hashlib
+        import tempfile
+        self.setattr(tempfile, "gettempdir", lambda: "/var/tmp/" + "t" * 100)
+        deep = "/tmp/ophis-test-project/" + "d" * 100
+        got = channel.default_socket_path(deep)
+        digest = hashlib.sha256(os.fsencode(deep)).hexdigest()[:16]
+        self.assertEqual(got, f"/tmp/ophis-{os.geteuid()}/{digest}.sock")
         self.assertLessEqual(len(os.fsencode(got)), channel._MAX_PATH)
 
     def test_an_unserialisable_result_is_an_error_reply(self):
