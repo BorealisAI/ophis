@@ -8,7 +8,7 @@ tool's Unix socket and answers requests until it is released. See channel.py for
 the wire format and the design notes
 in the examples repository for the design.
 """
-from ophis.workbench.entry import breakpointhook, disable, enable, enabled, make_handler
+from ophis.workbench.entry import WorkbenchDisabled, breakpointhook, disable, enable, enabled, make_handler
 from ophis.workbench.session import current
 
-__all__ = ["breakpointhook", "make_handler", "enable", "disable", "enabled", "current"]
+__all__ = ["WorkbenchDisabled", "breakpointhook", "make_handler", "enable", "disable", "enabled", "current"]

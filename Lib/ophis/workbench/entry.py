@@ -27,6 +27,21 @@ to ordinary pdb when standard input is a terminal and otherwise prints one line
 and continues. OPHIS_WORKBENCH_WAIT=always makes the process keep looking for a
 tool instead: until OPHIS_WORKBENCH_TIMEOUT for a failure, without limit for a
 breakpoint.
+
+The guard. One function, disabled_reason(), decides whether the workbench may
+be used at all, and require() raises WorkbenchDisabled when it may not. Every way
+into parking passes through it: the breakpoint hook and the failure handler (via
+_park(), the only place that parks), and enable(), which `import ophis` with
+OPHIS_WORKBENCH=1 and `python -m ophis.workbench run` both call. It is checked
+each time the process is about to park, not once at import. The off switches:
+
+  OPHIS_DISABLE_WORKBENCH=1      (honoured even under -E and -I: it fails safe)
+  python -X ophis_disable_workbench
+  a build made with Tools/ophis/build.sh --without-workbench (this package is
+  then absent, and importing it raises ImportError saying so)
+
+channel.py, which does the socket work, never decides whether to park, and
+session.py, which holds the operations, never parks.
 """
 from __future__ import annotations
 
@@ -41,15 +56,62 @@ from ophis.workbench import session as S
 _previous_breakpointhook = None
 
 
+# -- the guard --------------------------------------------------------------------------
+
+class WorkbenchDisabled(RuntimeError):
+    """The workbench has been ruled out (see the module docstring) and the call
+    would have switched it on or parked the process."""
+
+
+_OFF_VALUES = ("", "0", "false", "no", "off")
+
+
+def disabled_reason() -> str | None:
+    """Why the workbench may not be used right now, or None when it may. The one
+    place that decides. Read afresh on every call."""
+    value = os.environ.get("OPHIS_DISABLE_WORKBENCH")      # deliberately not workbench_env: -E/-I do not switch it off
+    if value is not None and value.strip().lower() not in _OFF_VALUES:
+        return "OPHIS_DISABLE_WORKBENCH is set"
+    option = sys._xoptions.get("ophis_disable_workbench")
+    if option is not None and str(option).strip().lower() not in _OFF_VALUES:
+        return "-X ophis_disable_workbench was given"
+    return None
+
+
+def require() -> None:
+    """Raise WorkbenchDisabled unless the workbench may be used."""
+    reason = disabled_reason()
+    if reason is not None:
+        raise WorkbenchDisabled(f"the workbench is disabled: {reason}")
+
+
+def _park(kind, frames, **kw):
+    """Park through the channel. The only call to channel.park in the library,
+    and it passes the guard first."""
+    require()
+    return channel.park(kind, frames, **kw)
+
+
+# -- settings ---------------------------------------------------------------------------
+
 def failure_timeout() -> float:
     try:
-        return float(os.environ.get("OPHIS_WORKBENCH_TIMEOUT", "300"))
+        return float(channel.workbench_env("OPHIS_WORKBENCH_TIMEOUT", "300"))
     except ValueError:
         return 300.0
 
 
 def wait_policy() -> str:
-    return os.environ.get("OPHIS_WORKBENCH_WAIT", "connected")
+    return channel.workbench_env("OPHIS_WORKBENCH_WAIT", "connected")
+
+
+def _stock_breakpoint(args, kwargs) -> None:
+    """breakpoint() as if the workbench were not installed."""
+    previous = _previous_breakpointhook
+    if previous is not None and previous is not sys.__breakpointhook__:
+        previous(*args, **kwargs)
+    else:
+        sys.__breakpointhook__(*args, **kwargs)
 
 
 def _ordinary_breakpoint(frame, args, kwargs) -> None:
@@ -75,7 +137,10 @@ def breakpointhook(*args, **kwargs) -> None:
         print("ophis workbench: breakpoint() reached inside a workbench operation; not parking", file=sys.stderr)
         return
     try:
-        outcome = channel.park("breakpoint", S.frames_from(frame), wait=wait_policy())
+        outcome = _park("breakpoint", S.frames_from(frame), wait=wait_policy())
+    except WorkbenchDisabled:
+        _stock_breakpoint(args, kwargs)       # ruled out since it was installed: an ordinary breakpoint
+        return
     except channel.WorkbenchError as e:
         print(f"ophis workbench: {e}", file=sys.stderr)
         outcome = None
@@ -118,9 +183,11 @@ def make_handler(*, timeout: float | None = None, wait: str | None = None, bound
         if ctx.frame is not None and would_be_caught(ctx.frame, boundary=boundary):
             return None
         try:
-            outcome = channel.park("failure", S.frames_from(ctx.frame), failure=ctx,
-                                   timeout=failure_timeout() if timeout is None else timeout,
-                                   wait=wait if wait is not None else wait_policy())
+            outcome = _park("failure", S.frames_from(ctx.frame), failure=ctx,
+                            timeout=failure_timeout() if timeout is None else timeout,
+                            wait=wait if wait is not None else wait_policy())
+        except WorkbenchDisabled:
+            return None
         except channel.WorkbenchError as e:
             channel.log_once(str(e))
             return None
@@ -146,7 +213,7 @@ class _Installed:
 
 
 def _flag_default(name: str, default: bool) -> bool:
-    v = os.environ.get(name)
+    v = channel.workbench_env(name)
     return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
 
 
@@ -178,8 +245,10 @@ def enable(*, breakpoint_hook: bool | None = None, failures: bool | None = None)
     tool only when it parks. Idempotent. A later call that disagrees about
     `breakpoint_hook` or `failures` is ignored, and said so once on stderr.
     `breakpoint_hook` and `failures` default to OPHIS_WORKBENCH_BREAKPOINT and
-    OPHIS_WORKBENCH_FAILURES (on)."""
+    OPHIS_WORKBENCH_FAILURES (on). Raises WorkbenchDisabled when the workbench
+    has been ruled out."""
     global _installed
+    require()
     with _lock:
         if _installed is not None:
             ignored = []

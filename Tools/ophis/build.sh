@@ -9,6 +9,14 @@
 #   Tools/ophis/build.sh --engine-dir /path/to/llama.cpp     # source already on disk
 #                                       (must be a clean checkout of the pinned commit;
 #                                        --allow-dirty-engine overrides that check)
+#   Tools/ophis/build.sh --without-workbench                 # leave ophis.workbench out of the install
+#
+# --without-workbench: the installed distribution (make install) contains no
+# ophis.workbench package and no tests for it, and importing ophis.workbench
+# raises an ImportError that says so. The source tree and the build tree keep
+# the package. The option leaves a marker, _ophis_engine/without-workbench,
+# which the Makefile reads at install time; a build without the option removes
+# it. For a single install, `make install OPHIS_WITHOUT_WORKBENCH=1` does the same.
 #
 # The model engine (llama.cpp) is compiled into the _ophis_llm extension
 # module. This script fetches it at a pinned commit, builds its static
@@ -37,6 +45,7 @@ ENGINE_ROOT="$FORK_DIR/_ophis_engine"
 ENGINE_SRC="${OPHIS_ENGINE_DIR:-}"
 ENGINE_ONLY=0
 ALLOW_DIRTY_ENGINE=0
+WITHOUT_WORKBENCH=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -44,6 +53,7 @@ while [ $# -gt 0 ]; do
         --engine-dir=*) ENGINE_SRC="${1#--engine-dir=}"; shift;;
         --engine-only) ENGINE_ONLY=1; shift;;
         --allow-dirty-engine) ALLOW_DIRTY_ENGINE=1; shift;;
+        --without-workbench) WITHOUT_WORKBENCH=1; shift;;
         *) echo "build.sh: unknown argument: $1" >&2; exit 2;;
     esac
 done
@@ -155,6 +165,15 @@ engine_wire() {
     mv "$setup.new" "$setup"
     echo "==> wrote _ophis_llm into Modules/Setup.local"
 }
+
+# The install reads this marker (Makefile.pre.in, OPHIS_WITHOUT_WORKBENCH).
+mkdir -p "$ENGINE_ROOT"
+if [ "$WITHOUT_WORKBENCH" = "1" ]; then
+    : > "$ENGINE_ROOT/without-workbench"
+    echo "==> ophis.workbench will be left out of the installed distribution"
+else
+    rm -f "$ENGINE_ROOT/without-workbench"
+fi
 
 engine_fetch
 engine_cmake

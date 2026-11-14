@@ -87,11 +87,21 @@ def forget_default_path() -> None:
     _default_path = None
 
 
+def workbench_env(name: str, default: str | None = None) -> str | None:
+    """Read one of the workbench's own variables (OPHIS_WORKBENCH,
+    OPHIS_WORKBENCH_*). Under -E and -I they are ignored, as Python ignores its
+    own PYTHON* variables there. Only these: the other OPHIS_* flags, and the
+    off switch (see the guard in entry.py), are read as before."""
+    if sys.flags.ignore_environment:
+        return default
+    return os.environ.get(name, default)
+
+
 def socket_path() -> str:
     """OPHIS_WORKBENCH_SOCKET if set (made absolute against the current
     directory), else `.ophis/workbench.sock` under the directory the workbench
     was enabled in."""
-    env = os.environ.get("OPHIS_WORKBENCH_SOCKET")
+    env = workbench_env("OPHIS_WORKBENCH_SOCKET")
     if env:
         return os.path.abspath(env)
     return remember_default_path()

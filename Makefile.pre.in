@@ -169,6 +169,12 @@ WHEEL_PKG_DIR=	@WHEEL_PKG_DIR@
 # Detailed destination directories
 BINLIBDEST=	@BINLIBDEST@
 LIBDEST=	$(SCRIPTDIR)/python$(VERSION)$(ABI_THREAD)
+
+# Tools/ophis/build.sh --without-workbench leaves this marker; `make install
+# OPHIS_WITHOUT_WORKBENCH=1` does the same for one install. The developer's build
+# tree and the source always keep the package; only the installed copy omits it.
+OPHIS_WITHOUT_WORKBENCH=	$(if $(wildcard $(srcdir)/_ophis_engine/without-workbench),1)
+OPHIS_SKIP_WORKBENCH=	if test -n "$(OPHIS_WITHOUT_WORKBENCH)"; then case $$d in ophis/workbench|test/test_ophis/workbench) continue;; esac; fi
 INCLUDEPY=	$(INCLUDEDIR)/python$(LDVERSION)
 CONFINCLUDEPY=	$(CONFINCLUDEDIR)/python$(LDVERSION)
 
@@ -2765,6 +2771,7 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 	do \
 		a=$(srcdir)/Lib/$$d; \
 		if test ! -d $$a; then continue; else true; fi; \
+		$(OPHIS_SKIP_WORKBENCH); \
 		b=$(LIBDEST)/$$d; \
 		if test ! -d $(DESTDIR)$$b; then \
 			echo "Creating directory $$b"; \
@@ -2792,6 +2799,7 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 		a=$(srcdir)/Lib/$$d; \
 		if test ! -d $$a; then continue; else true; fi; \
 		if test `ls $$a | wc -l` -lt 1; then continue; fi; \
+		$(OPHIS_SKIP_WORKBENCH); \
 		b=$(LIBDEST)/$$d; \
 		for i in $$a/*; \
 		do \
@@ -2812,6 +2820,14 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 			esac; \
 		done; \
 	done
+	@ # Tools/ophis/build.sh --without-workbench: the install has no ophis.workbench
+	@ # package and no tests for it; importing it says so. A package left by an earlier
+	@ # install would shadow the stub, so those two directories (and only those) go.
+	@if test -n "$(OPHIS_WITHOUT_WORKBENCH)"; then \
+		echo "Leaving ophis.workbench out of the install"; \
+		rm -rf "$(DESTDIR)$(LIBDEST)/ophis/workbench" "$(DESTDIR)$(LIBDEST)/test/test_ophis/workbench"; \
+		$(INSTALL_DATA) $(srcdir)/Tools/ophis/workbench_absent.py $(DESTDIR)$(LIBDEST)/ophis/workbench.py; \
+	fi
 	$(INSTALL_DATA) `cat pybuilddir.txt`/_sysconfigdata_$(ABIFLAGS)_$(MACHDEP)_$(MULTIARCH).py $(DESTDIR)$(LIBDEST); \
 	$(INSTALL_DATA) `cat pybuilddir.txt`/_sysconfig_vars_$(ABIFLAGS)_$(MACHDEP)_$(MULTIARCH).json $(DESTDIR)$(LIBDEST); \
 	$(INSTALL_DATA) `cat pybuilddir.txt`/build-details.json $(DESTDIR)$(LIBDEST); \

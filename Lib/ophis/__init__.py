@@ -15,10 +15,12 @@ from ophis.substrate import volition as _volition  # noqa: E402,F401
 # and the program runs on.
 from ophis import runtime as _runtime  # noqa: E402
 
-if _runtime.flag("WORKBENCH"):
+import sys as _sys  # noqa: E402
+
+# Under -E and -I the workbench variables are ignored (the other flags are not).
+if _runtime.flag("WORKBENCH") and not _sys.flags.ignore_environment:
     try:
         from ophis.workbench import enable as _wb_enable
         _wb_enable()
     except Exception as _e:   # pragma: no cover - depends on the build
-        import sys as _sys
         print(f"ophis workbench: not started ({_e})", file=_sys.stderr)
