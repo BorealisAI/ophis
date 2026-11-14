@@ -1,16 +1,21 @@
 """In-process GGUF inference. The model weights live in this process's memory."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-MODELS_DIR = Path(os.environ.get("OPHIS_MODELS_DIR") or Path.cwd() / "models").expanduser().resolve()
-GEMMA_12B = MODELS_DIR / "gemma-4-12b-it-Q4_K_M.gguf"
+from ophis.models import CATALOG, DEFAULT_MODEL, default_model_path, installed_path, models_dir
+
+__all__ = ["LocalModel", "default_model_path", "models_dir", "MODELS_DIR", "GEMMA_12B"]
 
 
-def default_model_path() -> Path:
-    override = os.environ.get("OPHIS_MODEL")
-    return Path(override) if override else GEMMA_12B
+def __getattr__(name: str):
+    # Looked up when asked for, because the directory depends on the
+    # environment at that moment (OPHIS_MODELS_DIR) and on the installation.
+    if name == "MODELS_DIR":
+        return models_dir()
+    if name == "GEMMA_12B":
+        return installed_path(CATALOG[DEFAULT_MODEL])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class LocalModel:

@@ -1,23 +1,11 @@
-import os
-import subprocess
-import sys
 import unittest
 from pathlib import Path
 
 from ophis.brains.model import LocalModel, default_model_path
+from ophis.models import models_dir
 
 from test.test_ophis.support import OphisTestCase, requires_models
 
-
-def _models_dir_in_subprocess(cwd, **env_vars):
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-    env.update(env_vars)
-    result = subprocess.run(
-        [sys.executable, "-c",
-         "from ophis.brains.model import MODELS_DIR; print(MODELS_DIR)"],
-        cwd=cwd, env=env, capture_output=True, text=True, check=True,
-    )
-    return result.stdout.strip()
 
 class ModelTests(OphisTestCase):
     @requires_models
@@ -44,15 +32,58 @@ class ModelTests(OphisTestCase):
         self.assertEqual(default_model_path(), Path("/tmp/x.gguf"))
 
     def test_models_dir_comes_from_the_environment(self):
-        out = _models_dir_in_subprocess(self.tmp_path, OPHIS_MODELS_DIR=str(self.tmp_path / "weights"))
-        self.assertEqual(out, str((self.tmp_path / "weights").resolve()))
-
-    def test_models_dir_empty_env_means_cwd_models(self):
-        out = _models_dir_in_subprocess(self.tmp_path, OPHIS_MODELS_DIR="")
-        self.assertEqual(out, str((self.tmp_path / "models").resolve()))
+        self.setenv("OPHIS_MODELS_DIR", str(self.tmp_path / "weights"))
+        self.assertEqual(models_dir(), (self.tmp_path / "weights").resolve())
 
     def test_models_dir_expands_the_home_directory(self):
-        out = _models_dir_in_subprocess(
-            self.tmp_path, OPHIS_MODELS_DIR="~/w", HOME=str(self.tmp_path)
-        )
-        self.assertEqual(out, str((self.tmp_path / "w").resolve()))
+        self.setenv("HOME", str(self.tmp_path))
+        self.setenv("OPHIS_MODELS_DIR", "~/w")
+        self.assertEqual(models_dir(), (self.tmp_path / "w").resolve())
+
+    def test_models_dir_defaults_to_the_shared_install_directory(self):
+        self.setenv("OPHIS_MODELS_DIR", "")
+        self.setattr("sys.base_prefix", str(self.tmp_path))
+        self.assertEqual(models_dir(), self.tmp_path / "share" / "ophis" / "models")
+
+    def test_models_dir_is_not_the_working_directory(self):
+        self.setenv("OPHIS_MODELS_DIR", "")
+        self.setattr("sys.base_prefix", str(self.tmp_path / "prefix"))
+        self.chdir(self.tmp_path)
+        self.assertNotEqual(models_dir(), self.tmp_path / "models")
+
+    def test_models_dir_falls_back_to_a_per_user_directory(self):
+        self.setenv("OPHIS_MODELS_DIR", "")
+        self.setenv("HOME", str(self.tmp_path / "home"))
+        self.setenv("XDG_DATA_HOME", "")
+        self.setattr("sys.base_prefix", str(self.tmp_path / "readonly"))
+        self.setattr("ophis.models._writable_or_creatable", lambda path: False)
+        got = models_dir()
+        self.assertEqual(got.name, "models")
+        self.assertEqual(got.parent.name, "ophis")
+        self.assertTrue(str(got).startswith(str(self.tmp_path / "home")), got)
+
+    def test_an_existing_shared_directory_wins_even_if_not_writable(self):
+        shared = self.tmp_path / "share" / "ophis" / "models"
+        shared.mkdir(parents=True)
+        self.setenv("OPHIS_MODELS_DIR", "")
+        self.setattr("sys.base_prefix", str(self.tmp_path))
+        self.setattr("ophis.models._writable_or_creatable", lambda path: False)
+        self.assertEqual(models_dir(), shared)
+
+    def test_the_old_module_attributes_are_computed_when_asked_for(self):
+        import ophis.brains.model as brains_model
+        self.setenv("OPHIS_MODELS_DIR", str(self.tmp_path / "a"))
+        self.assertEqual(brains_model.MODELS_DIR, (self.tmp_path / "a").resolve())
+        self.assertEqual(brains_model.GEMMA_12B.parent, (self.tmp_path / "a").resolve())
+        with self.assertRaises(AttributeError):
+            brains_model.NOT_THERE
+
+    def test_default_model_path_follows_the_models_directory(self):
+        self.setenv("OPHIS_MODEL", "")
+        self.setenv("OPHIS_MODELS_DIR", str(self.tmp_path))
+        self.assertEqual(default_model_path(),
+                         self.tmp_path.resolve() / "gemma-4-12b-it-Q4_K_M.gguf")
+
+
+if __name__ == "__main__":
+    unittest.main()
