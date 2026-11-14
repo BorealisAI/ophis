@@ -32,11 +32,14 @@ connect and acts as if nothing were listening.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
 import stat
+import struct
 import sys
+import tempfile
 import threading
 import time
 
@@ -63,7 +66,12 @@ class WorkbenchThread(threading.Thread):
     Code running on one of these is an operator's operation, not the program."""
 
 
+_forked_thread_ident: int | None = None     # set in a forked child: that thread is the program's now
+
+
 def on_workbench_thread() -> bool:
+    if threading.get_ident() == _forked_thread_ident:
+        return False
     return isinstance(threading.current_thread(), WorkbenchThread)
 
 
@@ -73,12 +81,27 @@ _default_path: str | None = None
 _logged: set = set()
 
 
+def default_socket_path(directory: str) -> str:
+    """The socket for a project directory: `.ophis/workbench.sock` under it, or,
+    when that path would be too long for a Unix socket, a short one in the
+    temporary directory named by a hash of the project directory:
+    <tempdir>/ophis-<uid>/<first 16 hex of sha256(directory)>.sock. The tool
+    (scripts/workbench_mcp.py in the examples repository) computes it the same way;
+    keep the two identical."""
+    directory = os.path.abspath(directory)
+    path = os.path.join(directory, DEFAULT_SOCKET)
+    if len(os.fsencode(path)) <= _MAX_PATH:
+        return path
+    digest = hashlib.sha256(os.fsencode(directory)).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), f"ophis-{os.geteuid()}", digest + ".sock")
+
+
 def remember_default_path() -> str:
     """Fix the default socket path from the current directory, once. Called when
     the workbench is enabled, so a later chdir does not move it."""
     global _default_path
     if _default_path is None:
-        _default_path = os.path.abspath(DEFAULT_SOCKET)
+        _default_path = default_socket_path(os.getcwd())
     return _default_path
 
 
@@ -100,7 +123,8 @@ def workbench_env(name: str, default: str | None = None) -> str | None:
 def socket_path() -> str:
     """OPHIS_WORKBENCH_SOCKET if set (made absolute against the current
     directory), else `.ophis/workbench.sock` under the directory the workbench
-    was enabled in."""
+    was enabled in (or the short temporary-directory fallback, see
+    default_socket_path)."""
     env = workbench_env("OPHIS_WORKBENCH_SOCKET")
     if env:
         return os.path.abspath(env)
@@ -141,6 +165,21 @@ def refusal(path: str) -> str | None:
     return None
 
 
+def peer_uid(sock: socket.socket) -> int:
+    """The user id of the process at the other end of a connected Unix socket.
+    Linux: SO_PEERCRED (struct ucred: pid, uid, gid). macOS and the BSDs:
+    LOCAL_PEERCRED at level SOL_LOCAL (struct xucred: version, uid, ngroups,
+    groups[16]; the uid is the second 32-bit word). Raises WorkbenchError where
+    the platform has no such call."""
+    if hasattr(socket, "SO_PEERCRED"):
+        data = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", data)[1]
+    if sys.platform == "darwin" or "bsd" in sys.platform:
+        data = sock.getsockopt(0, 1, 76)            # SOL_LOCAL = 0, LOCAL_PEERCRED = 1, sizeof(struct xucred) = 76
+        return struct.unpack_from("=I", data, 4)[0]
+    raise WorkbenchError(f"this platform ({sys.platform}) has no peer-credential call")
+
+
 def _try_connect(path: str) -> socket.socket | None:
     """Connect to the tool, or return None: nobody is listening, the socket is
     not trustworthy (logged), or an audit hook vetoed the connection."""
@@ -165,6 +204,19 @@ def _try_connect(path: str) -> socket.socket | None:
         s.settimeout(5.0)
         s.connect(path)
         s.settimeout(None)
+        # The path checks above and connect() each look the path up: someone who
+        # can write to a directory above it could swap in their own listener in
+        # between. So trust nothing until the peer proves to be this user.
+        try:
+            uid = peer_uid(s)
+        except WorkbenchError as e:
+            s.close()
+            log_once(f"not connecting to {path}: {e}")
+            return None
+        if uid != os.geteuid():
+            s.close()
+            log_once(f"not connecting to {path}: the listener belongs to user {uid}, not to this user")
+            return None
         return s
     except OSError as e:
         s.close()
@@ -183,8 +235,8 @@ class Channel:
         self.session = session
         self._write_lock = threading.Lock()
         self._closing = False
-        self._finishing = False
-        self._finish_replied = threading.Event()
+        self._finish_lock = threading.Lock()
+        self._finishers: list = []            # events of `finish` requests still being answered
         self._reader: WorkbenchThread | None = None
         self._requests: list = []
         _connections.append(self)
@@ -225,7 +277,7 @@ class Channel:
 
     def _serve(self, line: bytes) -> None:
         rid = None
-        op = None
+        done = None
         try:
             try:
                 message = json.loads(line)
@@ -245,30 +297,43 @@ class Channel:
             except Exception as e:
                 raise _Refused(f"vetoed by an audit hook ({type(e).__name__}: {e})")
             if op == "finish":
-                self._finishing = True
+                # Released the moment finish() sets the outcome, so this reply
+                # must be written before close() shuts the socket: register
+                # before running it. A refused finish (wrong action, bad value)
+                # is registered too but finishes at once and nobody waits on it
+                # for long; each request has its own event, so one request's
+                # reply never stands in for another's.
+                done = threading.Event()
+                with self._finish_lock:
+                    self._finishers.append(done)
             reply = {"id": rid, "result": getattr(self.session, op)(**args)}
         except _Refused as e:
             reply = {"id": rid, "error": str(e)}
         except Exception as e:                 # a bad argument, or the operation itself raised
             reply = {"id": rid, "error": str(e)}
         try:
-            self.send(reply)
-        except TypeError as e:                 # a result that is not JSON
             try:
-                self.send({"id": rid, "error": f"the result cannot be sent: {e}"})
+                self.send(reply)
             except OSError:
                 pass
-        except OSError:
-            pass
+            except (TypeError, ValueError, RecursionError) as e:      # a result that cannot be serialised
+                try:
+                    self.send({"id": rid, "error": f"the result cannot be sent: {type(e).__name__}: {e}"})
+                except OSError:
+                    pass
         finally:
-            if op == "finish":
-                self._finish_replied.set()
+            if done is not None:
+                with self._finish_lock:
+                    self._finishers.remove(done)
+                done.set()
 
     def close(self) -> None:
         """Close the socket. If a `finish` is being answered, let its reply out first."""
         self._closing = True
-        if self._finishing:
-            self._finish_replied.wait(_FINISH_REPLY_GRACE)
+        with self._finish_lock:
+            pending = list(self._finishers)
+        for done in pending:
+            done.wait(_FINISH_REPLY_GRACE)
         if self in _connections:
             _connections.remove(self)
         try:
@@ -294,10 +359,18 @@ class _Refused(Exception):
 
 # -- parking -------------------------------------------------------------------------
 
+def _require_enabled() -> None:
+    """The guard (defined in entry.py) enforced here too, at the lowest point,
+    so that calling the channel directly cannot get around it."""
+    from ophis.workbench import entry          # imported late: entry imports this module
+    entry.require()
+
+
 def dial(session: S.Session, *, retry: bool) -> Channel | None:
     """Connect `session` to the tool and say hello. None when nobody is listening
     (with `retry`, only after waiting for the session's deadline, if it has one,
     or for as long as the session stays open if it has none)."""
+    _require_enabled()
     path = socket_path()
     announced = False
     deadline = session.deadline()
@@ -330,6 +403,7 @@ def park(kind: str, frames, *, failure=None, timeout: float | None = None, wait:
     parked and the caller decides what to do. With wait="always" the process
     keeps looking for a tool until the session's deadline (a failure) or until a
     tool appears (a breakpoint)."""
+    _require_enabled()
     sess = S.open_session(kind, frames, failure=failure, timeout=timeout)
     try:
         chan = dial(sess, retry=(wait == "always"))
@@ -352,7 +426,9 @@ def _after_fork_in_child() -> None:
     """A child of os.fork() inherits the parent's session and a copy of the
     channel's socket. It drops both, without telling the tool anything (closing
     its copy does not close the parent's), so it starts unparked."""
+    global _forked_thread_ident
     S.reset_after_fork()
+    _forked_thread_ident = threading.get_ident()      # this thread is the program's now, even if it was a request thread
     for chan in list(_connections):
         try:
             os.close(chan.sock.detach())     # close() would wait for the reader's file object

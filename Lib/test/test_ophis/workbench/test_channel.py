@@ -2,6 +2,7 @@
 client, the wire's error replies, a refused socket, the path rules, fork."""
 import json
 import os
+import socket
 import stat
 import sys
 import threading
@@ -236,3 +237,139 @@ class ChannelTests(OphisTestCase):
         conn.result("finish", action="continue")
         t.join(5)
         conn.close()
+
+
+class ChannelFixTests(OphisTestCase):
+    """Regressions found in review."""
+
+    def setUp(self):
+        super().setUp()
+        self.chdir(self.tmp_path)
+        self.sock = self.tmp_path / "wb.sock"
+        self.setenv("OPHIS_WORKBENCH_SOCKET", str(self.sock))
+        self.delenv("OPHIS_WORKBENCH_WAIT", raising=False)
+        self.delenv("OPHIS_DISABLE_WORKBENCH", raising=False)
+        S.close_current()
+        self.addCleanup(S.close_current)
+        self.tool = Tool(self.sock)
+        self.addCleanup(self.tool.close)
+
+    def test_a_successful_finish_after_a_refused_one_still_gets_its_reply(self):
+        box = {}
+        t = _park_in_thread(box, kind="failure", timeout=30)
+        conn = self.tool.accept()
+        refused = conn.call("finish", action="continue")       # not valid for a failure session
+        self.assertIs(refused["result"]["ok"], False)
+        reply = conn.call("finish", action="decline")          # the reply must not be lost to the close
+        self.assertEqual(reply["result"], {"ok": True, "action": "decline"})
+        t.join(5)
+        self.assertEqual(box["outcome"], ("decline",))
+        self.assertTrue(conn.closed())
+        conn.close()
+
+    def test_two_concurrent_finishes_each_get_an_answer(self):
+        box = {}
+        t = _park_in_thread(box)
+        conn = self.tool.accept()
+        conn.send({"id": 1, "op": "finish", "args": {"action": "continue"}})
+        conn.send({"id": 2, "op": "finish", "args": {"action": "continue"}})
+        replies = {}
+        try:
+            while True:
+                r = conn.read()
+                replies[r["id"]] = r
+        except EOFError:
+            pass
+        # The finish that released the process always gets its reply. The other
+        # may arrive too ("already finished") or find the socket closed.
+        self.assertEqual([r["result"]["ok"] for r in replies.values()].count(True), 1)
+        t.join(5)
+        conn.close()
+
+    def test_a_direct_park_or_dial_is_stopped_by_the_guard(self):
+        from ophis.workbench.entry import WorkbenchDisabled
+        self.setenv("OPHIS_DISABLE_WORKBENCH", "1")
+        with self.assertRaises(WorkbenchDisabled):
+            channel.park("breakpoint", S.frames_from(sys._getframe(0)))
+        sess = S.open_session("breakpoint", S.frames_from(sys._getframe(0)))
+        with self.assertRaises(WorkbenchDisabled):
+            channel.dial(sess, retry=False)
+        sess.abandon()
+        self.tool.listener.settimeout(0.3)
+        with self.assertRaises(OSError):
+            self.tool.listener.accept()                       # nothing connected
+
+    def test_a_listener_of_another_user_is_dropped(self):
+        self.setattr(channel, "peer_uid", lambda sock: os.geteuid() + 1)
+        tt = ToolThread(self.tool, lambda c: c.closed(timeout=5))
+        # ToolThread reads a hello first; the process must hang up without one.
+        self.assertIsNone(channel.park("failure", S.frames_from(sys._getframe(0)), timeout=5))
+        with self.assertRaises(EOFError):
+            tt.join()
+
+    def test_no_peer_credential_call_means_no_connection(self):
+        def unsupported(sock):
+            raise channel.WorkbenchError("this platform has no peer-credential call")
+        self.setattr(channel, "peer_uid", unsupported)
+        self.assertIsNone(channel.park("failure", S.frames_from(sys._getframe(0)), timeout=5))
+
+    def test_the_peer_credential_lookup_reports_this_user_for_a_real_connection(self):
+        a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        self.assertEqual(channel.peer_uid(a), os.geteuid())
+
+    def test_a_long_default_path_falls_back_to_a_short_one_in_the_temp_directory(self):
+        import hashlib
+        import tempfile
+        short = self.tmp_path
+        self.assertEqual(channel.default_socket_path(str(short)), str(short / ".ophis" / "workbench.sock"))
+        deep = short / ("d" * 100)
+        got = channel.default_socket_path(str(deep))
+        digest = hashlib.sha256(os.fsencode(str(deep))).hexdigest()[:16]
+        self.assertEqual(got, os.path.join(tempfile.gettempdir(), f"ophis-{os.geteuid()}", digest + ".sock"))
+        self.assertLessEqual(len(os.fsencode(got)), channel._MAX_PATH)
+
+    def test_an_unserialisable_result_is_an_error_reply(self):
+        def circular(self):
+            d = {}
+            d["me"] = d
+            return d
+        self.setattr(S.Session, "status", circular)
+        box = {}
+        t = _park_in_thread(box)
+        conn = self.tool.accept()
+        self.assertIn("cannot be sent", conn.call("status")["error"])
+        self.assertEqual(conn.result("locals", frame_index=0)["n"], "7")      # and the session goes on
+        conn.result("finish", action="continue")
+        t.join(5)
+        conn.close()
+
+    def test_a_child_forked_from_a_workbench_thread_is_not_one_forever(self):
+        results = {}
+
+        def fork_from_workbench_thread():
+            results["parent_flag"] = channel.on_workbench_thread()
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", DeprecationWarning)
+                pid = os.fork()
+            if pid == 0:
+                os._exit(0 if not channel.on_workbench_thread() else 1)
+            _, status = os.waitpid(pid, 0)
+            results["child"] = os.waitstatus_to_exitcode(status)
+
+        t = channel.WorkbenchThread(target=fork_from_workbench_thread)
+        t.start()
+        t.join(10)
+        self.assertTrue(results["parent_flag"])
+        self.assertEqual(results["child"], 0)
+
+    def test_a_queued_failure_declines_when_its_timeout_runs_out(self):
+        first = S.open_session("breakpoint", S.frames_from(sys._getframe(0)))
+        self.addCleanup(first.abandon)
+        start = time.monotonic()
+        queued = S.open_session("failure", S.frames_from(sys._getframe(0)), timeout=0.5)
+        self.assertGreaterEqual(time.monotonic() - start, 0.45)
+        self.assertLess(time.monotonic() - start, 3)
+        self.assertEqual(queued.outcome, ("decline",))
+        self.assertIs(S.current(), first)

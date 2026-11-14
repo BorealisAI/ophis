@@ -371,14 +371,22 @@ class Session:
 
 def open_session(kind: str, frames: list[FrameType], failure=None, timeout: float | None = None) -> Session:
     """Create a session and publish it as current, waiting first for any open
-    session to finish (one at a time)."""
+    session to finish (one at a time). A session with a timeout counts it from
+    the moment it started queuing: if it is still waiting for its turn when the
+    time is up, it is returned already declined and is not published."""
     global _current
     sess = Session(kind, frames, failure=failure, timeout=timeout)
+    queued = sess.opened
     with _cond:
         while _current is not None and _current.outcome is None:
-            _cond.wait(0.1)
+            remaining = None if timeout is None else queued + timeout - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                sess.outcome = ("decline",)
+                return sess
+            _cond.wait(0.1 if remaining is None else min(0.1, remaining))
         _current = sess
-        sess.opened = time.monotonic()    # the clock starts when the session opens, not when it queued
+        if timeout is None:
+            sess.opened = time.monotonic()    # a breakpoint's clock starts when it is published
         _cond.notify_all()
     return sess
 
