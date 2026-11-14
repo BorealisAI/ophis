@@ -81,6 +81,14 @@ The workbench can be ruled out of a deployment:
   the option removes it); `make install OPHIS_WITHOUT_WORKBENCH=1` does the same
   for one install. The source tree and the build tree always keep the package.
 
+The socket is `OPHIS_WORKBENCH_SOCKET`, else `.ophis/workbench.sock` under the
+directory the workbench was enabled in. A Unix socket path is limited to about
+100 bytes, so when that default is too long both the process and the tool use
+`<temporary directory>/ophis-<uid>/<first 16 hex digits of sha256 of the project
+directory>.sock` instead. The process connects only to a socket and directory
+that belong to its user and that others cannot write to, and after connecting it
+checks the peer's user id (`SO_PEERCRED`, or `LOCAL_PEERCRED` on macOS).
+
 Under `-E` and `-I` the workbench's own variables (`OPHIS_WORKBENCH` and
 `OPHIS_WORKBENCH_*`) are ignored; the other `OPHIS_*` flags are not.
 
