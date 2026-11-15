@@ -195,13 +195,13 @@ else
     DEBUG_FLAG=""
     echo "==> configuring RELEASE"
 fi
-CPPFLAGS="-I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/openssl@3/include" \
-LDFLAGS="-L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/openssl@3/lib" \
 WORKBENCH_FLAG=""
 if [ "$WITHOUT_WORKBENCH" = "1" ]; then
     WORKBENCH_FLAG="--without-ophis-workbench"
     echo "==> ophis.workbench will be left out of the installed distribution"
 fi
+CPPFLAGS="-I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/openssl@3/include" \
+LDFLAGS="-L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/openssl@3/lib" \
 ./configure $DEBUG_FLAG --prefix="$PWD/_install" \
     --with-openssl=/opt/homebrew/opt/openssl@3 \
     --with-ophis-engine="$ENGINE_PREFIX" $WORKBENCH_FLAG
