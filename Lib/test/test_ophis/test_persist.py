@@ -155,3 +155,64 @@ class PersistTests(OphisTestCase):
         entry = json.loads((self.tmp_path / ".ophis" / "heals.jsonl").read_text().splitlines()[-1])
         self.assertEqual(entry["status"], "proposed")
         self.assertIn("+    return x + 1", entry["diff"])
+
+
+class DistributionGuardTests(OphisTestCase):
+    """The standard library and installed packages are never rewritten, even
+    when `root` contains them."""
+
+    def test_recognises_the_standard_library(self):
+        import json as stdlib_json
+        import ophis
+        from ophis.heal.persist import is_distribution_file
+        self.assertTrue(is_distribution_file(stdlib_json.__file__))
+        self.assertTrue(is_distribution_file(ophis.__file__))
+
+    def test_recognises_a_site_packages_directory(self):
+        from ophis.heal.persist import is_distribution_file
+        pkg = self.tmp_path / ".venv" / "lib" / "python3.14" / "site-packages" / "dep"
+        pkg.mkdir(parents=True)
+        (pkg / "mod.py").write_text(_ORIGINAL_FN)
+        self.assertTrue(is_distribution_file(pkg / "mod.py"))
+        (self.tmp_path / "app.py").write_text(_ORIGINAL_FN)
+        self.assertFalse(is_distribution_file(self.tmp_path / "app.py"))
+
+    def test_installed_package_under_root_is_skipped(self):
+        pkg = self.tmp_path / ".venv" / "lib" / "python3.14" / "site-packages"
+        pkg.mkdir(parents=True)
+        src = pkg / "buggy.py"
+        src.write_text(_ORIGINAL_FN)
+        result = persist_heals(_report(src), root=self.tmp_path, enabled=True)
+        self.assertEqual(result.skipped, ["price"])
+        self.assertEqual(src.read_text(), _ORIGINAL_FN)
+        for mode in ("apply", "propose"):
+            status = persist_source_fix(src, "price", _FIX, orig_source=_ORIGINAL_FN,
+                                        root=self.tmp_path, enabled=True, mode=mode)
+            self.assertEqual(status, "skipped")
+        self.assertEqual(src.read_text(), _ORIGINAL_FN)
+        self.assertFalse((pkg / "buggy.py.brk").exists())
+
+    def test_standard_library_is_skipped_when_root_contains_it(self):
+        import sysconfig
+        from pathlib import Path
+        from unittest import mock
+        stdlib = self.tmp_path / "lib" / "python3.14"
+        stdlib.mkdir(parents=True)
+        src = stdlib / "buggy.py"
+        src.write_text(_ORIGINAL_FN)
+        with mock.patch("ophis.heal.persist._distribution_dirs",
+                        return_value={stdlib.resolve()}):
+            result = persist_heals(_report(src), root=self.tmp_path, enabled=True)
+            status = persist_source_fix(src, "price", _FIX, orig_source=_ORIGINAL_FN,
+                                        root=self.tmp_path, enabled=True)
+        self.assertEqual(result.skipped, ["price"])
+        self.assertEqual(status, "skipped")
+        self.assertEqual(src.read_text(), _ORIGINAL_FN)
+        # And for real: root "/" contains the interpreter's own library.
+        real = Path(sysconfig.__file__)
+        before = real.read_bytes()
+        status = persist_source_fix(real, "get_path", "def get_path():\n    pass\n",
+                                    orig_source="def get_path():\n    pass\n",
+                                    root="/", enabled=True, log_path=self.tmp_path / "log.jsonl")
+        self.assertEqual(status, "skipped")
+        self.assertEqual(real.read_bytes(), before)

@@ -666,7 +666,10 @@ flag ``OPHIS_PERSIST`` (see :ref:`ophis-runtime`).
       Persistence is not enabled.
 
    ``"skipped"``
-      The file does not exist or is not under *root*.
+      The file does not exist, is not under *root*, or belongs to the Python
+      distribution or to an installed package.  A file in the standard library,
+      in a site directory, or under any :file:`site-packages` directory is
+      never rewritten, even if *root* contains it.
 
    ``"held"``
       The change touches more than *max_diff_lines* lines.  The fix is logged
@@ -703,8 +706,8 @@ flag ``OPHIS_PERSIST`` (see :ref:`ophis-runtime`).
 
    A dataclass with the lists :attr:`!persisted` (qualified names that were
    written), :attr:`!held` (not written because the change was too large or the
-   rewrite failed) and :attr:`!skipped` (not under the root, or with no source
-   file).
+   rewrite failed) and :attr:`!skipped` (not under the root, part of the
+   distribution or an installed package, or with no source file).
 
 A person reviews the result with the command :program:`python -m
 ophis.heal.review` (see :ref:`ophis-cli`).

@@ -20,7 +20,9 @@ the healer's in-memory behavior is unchanged either way. Persistence is
 best-effort and never raises into the caller.
 
 Gates before a write: the flag is on, the run actually healed, the file is
-under `root` (never stdlib or site-packages), and the change is small enough
+under `root`, the file is not part of the Python distribution or an installed
+package (the standard library and every site directory are refused even when
+`root` contains them), and the change is small enough
 (the blast-radius guard holds a large or divergent rewrite in memory rather
 than writing it). A `.brk` backup chain is rotated before each write, and every
 outcome is logged to `.ophis/heals.jsonl`.
@@ -29,6 +31,10 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
+import site
+import sys
+import sysconfig
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date
@@ -70,6 +76,47 @@ def _under(path: Path, root: Path) -> bool:
         return False
 
 
+_PACKAGE_DIRS = frozenset({"site-packages", "dist-packages"})
+
+
+def _distribution_dirs() -> set:
+    """The directories that hold the Python distribution itself and its
+    installed packages: the standard library (of this interpreter and, in a
+    virtual environment, of the base one) and every site directory."""
+    dirs = set()
+    for scheme_vars in (None, {"base": sys.base_prefix, "platbase": sys.base_exec_prefix}):
+        for key in ("stdlib", "platstdlib", "purelib", "platlib"):
+            try:
+                dirs.add(sysconfig.get_path(key, vars=scheme_vars))
+            except (KeyError, ValueError):
+                pass
+    dirs.add(str(Path(os.__file__).parent))          # also right in a build tree
+    try:
+        dirs.update(site.getsitepackages())
+        dirs.add(site.getusersitepackages())
+    except Exception:
+        pass
+    out = set()
+    for d in dirs:
+        if d:
+            try:
+                out.add(Path(d).resolve())
+            except OSError:
+                pass
+    return out
+
+
+def is_distribution_file(path) -> bool:
+    """True when `path` belongs to the Python distribution or to an installed
+    package: under the standard library, under a site directory, or under any
+    `site-packages` directory (a virtual environment inside the project).
+    Such a file is never rewritten, whatever `root` is."""
+    file = Path(path).resolve()
+    if _PACKAGE_DIRS.intersection(file.parts):
+        return True
+    return any(_under(file, d) for d in _distribution_dirs())
+
+
 def _changed_lines(before: str, after: str) -> int:
     diff = difflib.unified_diff(before.splitlines(), after.splitlines())
     return sum(1 for line in diff
@@ -103,12 +150,13 @@ def persist_heals(report, *, root=".", enabled: bool | None = None,
 
     for qualname, record in latest.items():
         orig_src, filename, exc_type, exc_msg = info.get(qualname, ("", None, "", ""))
-        # Gate 3: only rewrite files under root. Never stdlib or third-party.
+        # Gate 3: only rewrite files under root, and never the standard
+        # library or an installed package, even when root contains them.
         if not filename:
             result.skipped.append(qualname)
             continue
         file = Path(filename).resolve()
-        if not file.exists() or not _under(file, root):
+        if not file.exists() or not _under(file, root) or is_distribution_file(file):
             result.skipped.append(qualname)
             continue
         # Gate 4: blast radius. Hold a large rewrite (it stays healed in memory).
@@ -166,7 +214,7 @@ def persist_source_fix(filename, qualname: str, new_source: str, *, orig_source:
     root = Path(root).resolve()
     log_path = Path(log_path) if log_path else (root / ".ophis" / "heals.jsonl")
     file = Path(filename).resolve()
-    if not file.exists() or not _under(file, root):
+    if not file.exists() or not _under(file, root) or is_distribution_file(file):
         return "skipped"
 
     rec = _Fix(module, new_source)
