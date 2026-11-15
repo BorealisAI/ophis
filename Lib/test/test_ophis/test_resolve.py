@@ -352,6 +352,64 @@ class ResolveTests(OphisTestCase):
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(r.stdout.strip(), "False", r.stderr)
 
+    _C_CALLER_PROBE = (
+        "import sys\n"
+        "from ophis.resolve import set_handler, caught_by_c_caller\n"
+        "seen = []\n"
+        "def h(ctx):\n"
+        "    seen.append((ctx.frame.f_code.co_name,"
+        " caught_by_c_caller(ctx.frame, ctx.exception)))\n"
+        "    return None\n"
+        "set_handler(h)\n"
+        "RATES = {'emea': 0.2}\n"
+        "def rate_for(region):\n"
+        "    return RATES[region]\n"
+        "class Empty: pass\n"
+        "class Probe:\n"
+        "    def __getattr__(self, name):\n"
+        "        return Empty().missing\n"
+        "try: rate_for('APAC')\n"
+        "except KeyError: pass\n"
+        "class Body:\n"
+        "    try: X = RATES['APAC']\n"
+        "    except KeyError: X = 0\n"
+        "hasattr(Probe(), 'APAC')\n"
+        "print(seen)\n")
+
+    def _run_probe(self, how):
+        (self.tmp_path / "probe_app.py").write_text(self._C_CALLER_PROBE)
+        args = {
+            "script": ["probe_app.py"],
+            "module": ["-m", "probe_app"],
+            "run_path": ["-c", "import runpy; runpy.run_path('probe_app.py', run_name='__main__')"],
+        }[how]
+        r = subprocess.run([sys.executable, *args], cwd=self.tmp_path,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return eval(r.stdout.strip().splitlines()[-1])
+
+    @needs_fork
+    def test_c_caller_check_does_not_count_module_or_class_bodies(self):
+        # A program run with `python -m`, or through runpy, has its whole call
+        # chain under a module body that exec() entered from C. That is not a
+        # protocol caller: a plain failing lookup must stay resolvable there,
+        # exactly as when the same file is run as a script. A class body
+        # (entered from C by __build_class__) is the same case.
+        for how in ("script", "module", "run_path"):
+            with self.subTest(how):
+                seen = dict(self._run_probe(how))
+                self.assertIs(seen["rate_for"], False)
+                self.assertIs(seen["Body"], False)
+
+    @needs_fork
+    def test_c_caller_check_still_sees_a_protocol_method_under_python_m(self):
+        # hasattr() calling __getattr__ is the case the check exists for, and
+        # it must still be recognised however the program was started.
+        for how in ("script", "module", "run_path"):
+            with self.subTest(how):
+                seen = dict(self._run_probe(how))
+                self.assertIs(seen["__getattr__"], True)
+
     @needs_fork
     def test_entered_from_c_rejects_non_frames(self):
         with self.assertRaises(TypeError):
