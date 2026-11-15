@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test.test_ophis.support import OphisTestCase
+from test.test_ophis.support import OphisTestCase, requires_workbench
 
 needs_fork = unittest.skipIf(
     not hasattr(sys, "_ophis_config"), "requires the Ophis fork"
@@ -199,6 +199,7 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(out["BREAKPOINT"], "sys")
         self.assertEqual(err, "")
 
+    @requires_workbench
     def test_each_enabling_switch_installs_only_its_own_thing(self):
         for spelling in ("variable", "x"):
             def args(var, xopt):
@@ -216,17 +217,20 @@ class ActivationTests(unittest.TestCase):
             self.assertEqual(out["BREAKPOINT"], "ophis.workbench.entry", spelling)
             self.assertEqual(out["EXCEPTHOOK"], "sys", spelling)
 
+    @requires_workbench
     def test_it_happens_without_the_program_importing_ophis(self):
         code = ("import sys\nprint('BEFORE_ANY_IMPORT', sys.breakpointhook.__module__)\n")
         r = run("-X", "ophis_workbench", code=code)
         self.assertEqual(r.stdout.strip(), "BEFORE_ANY_IMPORT ophis.workbench.entry", r.stderr)
 
+    @requires_workbench
     def test_it_covers_dash_S(self):
         out, err = self.hooks("-S", "-X", "ophis_workbench")
         self.assertEqual(out["BREAKPOINT"], "ophis.workbench.entry", err)
         out, err = self.hooks("-S", env={"OPHIS_SMART_ERRORS": "1"})
         self.assertEqual(out["EXCEPTHOOK"], "ophis.harness.apps.smart_errors", err)
 
+    @requires_workbench
     def test_it_happens_after_site(self):
         code = "import sys; print('SITE', 'site' in sys.modules, sys.breakpointhook.__module__)"
         r = run("-X", "ophis_workbench", code=code)
@@ -241,6 +245,7 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual(out["BREAKPOINT"], "sys")
         self.assertEqual(err.count("not started"), 1, err)
 
+    @requires_workbench
     def test_the_disabling_switch_cannot_be_undone_from_the_process(self):
         code = ("import os, sys\n"
                 "del os.environ['OPHIS_DISABLE_WORKBENCH']\n"
@@ -320,6 +325,7 @@ class ActivationTests(unittest.TestCase):
             r = run(code="print('RAN')", env={"PYTHONPATH": d, "OPHIS_DISABLE_WORKBENCH": "1"})
         self.assertEqual((r.returncode, r.stdout.strip(), r.stderr), (0, "RAN", ""))
 
+    @requires_workbench
     def test_subinterpreters_are_not_activated(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, "out.txt")
@@ -391,6 +397,7 @@ class OptionReadingTests(OphisTestCase):
                 self.delenv(f"OPHIS_{name}")
                 self.assertEqual(runtime.option(name, "dflt"), "dflt")
 
+    @requires_workbench
     def test_a_bare_x_option_is_on_for_booleans_and_an_error_for_the_rest(self):
         from ophis import runtime
         from ophis.workbench import entry
@@ -411,6 +418,7 @@ class OptionReadingTests(OphisTestCase):
             self.assertIn("-X ophis_" + name.lower(), str(cm.exception))
             del sys._xoptions["ophis_" + name.lower()]
 
+    @requires_workbench
     def test_a_bare_x_boolean_turns_the_workbench_features_on_in_a_process(self):
         code = ("from ophis.workbench import entry\n"
                 "print(entry._flag_default('OPHIS_WORKBENCH_FAILURES', True),"
@@ -481,6 +489,7 @@ class OptionReadingTests(OphisTestCase):
         self.assertTrue(volition._default_engine.sealed)
 
     @needs_env
+    @requires_workbench
     def test_the_workbench_options_go_through_it(self):
         from ophis.workbench import channel, entry
         sys._xoptions["ophis_workbench_wait"] = "always"

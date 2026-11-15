@@ -21,6 +21,11 @@ class StdlibPackageTests(OphisTestCase):
         code = (
             "import importlib, pkgutil, ophis\n"
             "names = [m.name for m in pkgutil.walk_packages(ophis.__path__, 'ophis.')]\n"
+            # --without-ophis-workbench leaves a stub that refuses to import.
+            "try:\n"
+            "    import ophis.workbench\n"
+            "except ImportError:\n"
+            "    names.remove('ophis.workbench')\n"
             "for n in names:\n"
             "    importlib.import_module(n)\n"
             "print(len(names))\n"

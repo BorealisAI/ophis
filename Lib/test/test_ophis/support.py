@@ -30,6 +30,20 @@ def gemma_path():
     return default_model_path()
 
 
+def workbench_built():
+    """False for a Python configured --without-ophis-workbench, where
+    `ophis.workbench` is a stub that refuses to import."""
+    try:
+        import ophis.workbench.entry  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+requires_workbench = unittest.skipUnless(
+    workbench_built(), "this Python was built --without-ophis-workbench")
+
+
 def requires_models(test):
     """Skip unless OPHIS_TEST_MODELS=1 (these tests need the model weights,
     installed by `python -m ophis.setup`; see Tools/ophis/README.md).  Works
