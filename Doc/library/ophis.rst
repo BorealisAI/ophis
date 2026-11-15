@@ -395,21 +395,6 @@ The hook is called at these operations.  Only these failures can be resolved.
 A failure that happens while the hook itself is running is not passed to the
 hook again.
 
-.. _ophis-runpy-limitation:
-
-.. rubric:: Current limitation: programs run through runpy
-
-When the ``__main__`` module of a program is executed through :mod:`runpy`,
-that is, with :program:`python -m module`, with :program:`python -m
-ophis.workbench run script.py`, or with :func:`runpy.run_path`, a failing
-operation that raises :exc:`AttributeError`, :exc:`LookupError` (including
-:exc:`KeyError` and :exc:`IndexError`) or :exc:`StopIteration` is declined by
-the workbench's failure handler and by live healing.  The check for a C caller
-that might swallow such an exception (:func:`caught_by_c_caller`) treats the
-module body as entered from C.  Failures of other types are handled, and the
-same file run directly as a script (``python script.py``) is handled for all
-types.
-
 .. class:: FailureContext
 
    A frozen dataclass that a handler receives, with the attributes:
@@ -494,8 +479,14 @@ types.
    Return true if a C function lies between a frame on the chain and its Python
    caller *and* *exception* is an :exc:`AttributeError`, a :exc:`LookupError`
    or a :exc:`StopIteration`.  C functions such as :func:`hasattr` use these
-   as signals and swallow them out of sight of the exception tables.  Return
-   false on a Python without the Ophis additions.
+   as signals and swallow them out of sight of the exception tables.  Only
+   function bodies are considered: the body of a module or a class is always
+   entered from C (by the import system, :mod:`runpy` or the class statement),
+   and those callers do not swallow the exception.  So a program started with
+   :program:`python -m module`, with :program:`python -m ophis.workbench run
+   script.py` or with :func:`runpy.run_path` is handled the same as one run
+   directly as a script.  Return false on a Python without the Ophis
+   additions.
 
 Here is a handler that resolves an undefined name and a missing dictionary key,
 and declines everything else::
@@ -543,9 +534,6 @@ instance of the failure, not its cause: the source is not changed.
    * a ``try`` statement with an ``except`` clause covers the operation inside
      the block, such as one that the program wrote itself (see
      :func:`~ophis.resolve.would_be_caught`).
-
-   See :ref:`ophis-runpy-limitation` for a case in which the second condition
-   applies to a whole program.
 
    For example::
 
@@ -1090,10 +1078,6 @@ described in :ref:`ophis-runtime`:
 * ``OPHIS_WORKBENCH_TIMEOUT`` is the number of seconds that a parked failure
   waits, counted from the moment the process begins to park.  The default is
   300.  A value that is not a number means 300.
-
-A failure of some types is not parked when the program's ``__main__`` module is
-run through :mod:`runpy`, which includes :program:`python -m ophis.workbench
-run`; see :ref:`ophis-runpy-limitation`.
 
 Ruling it out
 ^^^^^^^^^^^^^
