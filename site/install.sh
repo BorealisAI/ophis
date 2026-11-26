@@ -8,13 +8,15 @@
 # PREFIX/src, unless a checkout is already there, then runs
 # PREFIX/src/Tools/ophis/install.sh with the same arguments.  PREFIX is the
 # value of --prefix if one is given, else $OPHIS_HOME, else ~/.ophis.
-# Nothing is written outside PREFIX; nothing is asked.  A failure here ends
-# with the installer's own failure line, at stage preflight (exit 10).
+# Nothing is written outside PREFIX; nothing is asked.  A machine that is not
+# macOS on Apple silicon is refused before anything is cloned.  A failure here
+# ends with the installer's own failure line, at stage preflight (exit 10).
 #
 # The whole script is one function called on the last line, so a download
 # cut short runs nothing.
 
 main() {
+    unset CDPATH
     tag=ophis-0.7.0
     repo=https://github.com/OWNER/ophis
     retry='curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s --'
@@ -70,6 +72,13 @@ main() {
         fi
     fi
 
+    # The installer's own platform check, made before the clone: a checkout
+    # left on a machine that can never install would have no install record,
+    # so the uninstaller would not remove it.
+    if [ "$(uname -s 2>/dev/null)" != Darwin ] || [ "$(uname -m 2>/dev/null)" != arm64 ]; then
+        fail not-apple-silicon "use a Mac with an Apple silicon chip"
+    fi
+
     src=$prefix/src
     if [ -e "$src" ] || [ -L "$src" ]; then
         printf 'using the existing checkout in %s\n' "$src"
@@ -82,7 +91,12 @@ main() {
         fi
     fi
     if [ ! -f "$src/Tools/ophis/install.sh" ]; then
-        fail incomplete-checkout "rm -rf $src"
+        # Only a git checkout (a clone cut short) is ours to remove; any other
+        # src belongs to someone else, so the install goes elsewhere.
+        if [ -e "$src/.git" ]; then
+            fail incomplete-checkout "rm -rf $src"
+        fi
+        fail not-an-ophis-directory "$retry --prefix \$HOME/ophis"
     fi
     exec sh "$src/Tools/ophis/install.sh" "$@"
 }

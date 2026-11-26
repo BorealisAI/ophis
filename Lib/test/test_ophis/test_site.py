@@ -408,6 +408,17 @@ class BootstrapTests(OphisTestCase):
         self.home.mkdir()
         self.bin = self.tmp_path / "bin"
         self.bin.mkdir()
+        self.uname_bin = self.tmp_path / "uname-bin"
+        self.uname_bin.mkdir()
+        self.stub_uname("Darwin", "arm64")
+
+    def stub_uname(self, system, machine):
+        uname = self.uname_bin / "uname"
+        uname.write_text("#!/bin/sh\n"
+                         f'[ "$1" = -s ] && echo {system} && exit 0\n'
+                         f'[ "$1" = -m ] && echo {machine} && exit 0\n'
+                         f"echo {system}\n")
+        uname.chmod(0o755)
 
     def stub_checkout(self, src):
         """A checkout whose installer prints its arguments."""
@@ -433,7 +444,7 @@ class BootstrapTests(OphisTestCase):
 
     def run_bootstrap(self, *args, env=None, path=None):
         full_env = {"HOME": str(self.home),
-                    "PATH": path or f"{self.bin}:/usr/bin:/bin"}
+                    "PATH": path or f"{self.uname_bin}:{self.bin}:/usr/bin:/bin"}
         full_env.update(env or {})
         return subprocess.run(["sh", str(self.fork / "site" / "install.sh"), *args],
                               env=full_env, capture_output=True, text=True,
@@ -487,7 +498,7 @@ class BootstrapTests(OphisTestCase):
         self.assertEqual(os.listdir(self.home / ".ophis"), ["notes.txt"])
 
     def test_without_git_it_names_the_fix(self):
-        out = self.run_bootstrap(path="/bin")
+        out = self.run_bootstrap(path=f"{self.uname_bin}:/bin")
         self.assertEqual(out.returncode, 10)
         self.assertIn('OPHIS-INSTALL FAILED stage=preflight reason=missing-tools '
                       'fix="xcode-select --install"', out.stdout)
@@ -515,10 +526,40 @@ class BootstrapTests(OphisTestCase):
 
     def test_a_checkout_without_the_installer_is_refused(self):
         self.stub_git()
-        (self.home / ".ophis" / "src").mkdir(parents=True)
+        src = self.home / ".ophis" / "src"
+        (src / ".git").mkdir(parents=True)
         out = self.run_bootstrap()
         self.assertEqual(out.returncode, 10)
-        self.assertIn("reason=incomplete-checkout", out.stdout)
+        self.assertIn(f'reason=incomplete-checkout fix="rm -rf {src}"', out.stdout)
+
+    def test_a_src_that_is_not_a_checkout_is_not_ours_to_remove(self):
+        log = self.stub_git()
+        src = self.home / ".ophis" / "src"
+        src.mkdir(parents=True)
+        (src / "main.c").write_text("mine\n")
+        out = self.run_bootstrap()
+        self.assertEqual(out.returncode, 10)
+        last = out.stdout.splitlines()[-1]
+        self.assertRegex(last, r'^OPHIS-INSTALL FAILED stage=preflight '
+                               r'reason=not-an-ophis-directory fix="[^"]*--prefix [^"]+"$')
+        self.assertNotIn("rm -rf", last)
+        self.assertFalse(log.exists())
+        self.assertEqual(os.listdir(src), ["main.c"])
+
+    def test_another_machine_is_refused_before_anything_is_cloned(self):
+        log = self.stub_git()
+        self.stub_uname("Linux", "x86_64")
+        out = self.run_bootstrap()
+        self.assertEqual(out.returncode, 10)
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         'OPHIS-INSTALL FAILED stage=preflight reason=not-apple-silicon '
+                         'fix="use a Mac with an Apple silicon chip"')
+        self.assertFalse(log.exists())
+        self.assertFalse((self.home / ".ophis").exists())
+        self.stub_uname("Darwin", "x86_64")
+        out = self.run_bootstrap()
+        self.assertIn("reason=not-apple-silicon", out.stdout)
+        self.assertFalse((self.home / ".ophis").exists())
 
 
 @unittest.skipUnless(sysconfig.is_python_build(),

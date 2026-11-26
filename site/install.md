@@ -183,9 +183,14 @@ written under `~/.ophis/.stamps`: make that directory writable
 (`chmod u+w ~/.ophis/.stamps`) or free disk space, and rerun. The full output is in
 `~/.ophis/install.log` once preflight has passed.
 
+A preflight failure leaves nothing installed, so the uninstaller refuses the
+directory (`reason=no-marker`). If the clone (yours, or the bootstrap's) left
+`~/.ophis/src` behind and you will not install on this machine, remove it
+with `rm -rf ~/.ophis/src`.
+
 | Stage | Exit | Meaning | Reasons | What to do |
 |---|---|---|---|---|
-| `preflight` | 10 | The machine or the options are not right. Nothing was built. | `not-apple-silicon`, `missing-tools`, `low-disk`, `unsafe-prefix`, `not-an-ophis-directory`, `model-file-missing`, `unsafe-shell-file`, `unsafe-model-path`, `bad-arguments`, `unwritable-prefix`, `interrupted`, `preflight-failed` (more than one problem: each was printed above with its fix); from the bootstrap also `clone-failed`, `incomplete-checkout` | Run the `fix` command. `not-apple-silicon` has no fix: Ophis runs only on Apple silicon Macs. |
+| `preflight` | 10 | The machine or the options are not right. Nothing was built. | `not-apple-silicon`, `missing-tools`, `low-disk`, `unsafe-prefix`, `not-an-ophis-directory`, `model-file-missing`, `unsafe-shell-file`, `unsafe-model-path`, `bad-arguments`, `unwritable-prefix`, `interrupted`, `preflight-failed` (more than one problem: each was printed above with its fix); from the bootstrap also `clone-failed`, `incomplete-checkout` | Run the `fix` command. `not-apple-silicon` has no fix: Ophis runs only on Apple silicon Macs. `not-an-ophis-directory` means the directory holds something that is not an Ophis install (or a `src` that is not its checkout): choose another `--prefix`. |
 | `build` | 20 | Compiling the interpreter or the engine failed. | `build-failed`, `stamp-failed`, `interrupted` | Read the end of `~/.ophis/install.log`, fix the cause (often a missing tool or no network), and rerun. |
 | `install` | 30 | `make install` into `~/.ophis/python` failed, or `~/.ophis/bin`, the uninstaller or the install record could not be written. | `make-install-failed`, `bin-setup-failed`, `uninstaller-copy-failed`, `marker-write-failed`, `stamp-failed`, `interrupted` | Rerun the same command. |
 | `model` | 40 | The model download or check failed, or the file given to `--model` was not accepted. | `model-download-failed`, `model-file-rejected`, `stamp-failed`, `interrupted` | `model-download-failed`: rerun, the download resumes. `model-file-rejected`: the lines above say why (not the expected model, or it could not be linked); its `fix` shows the reason again; give the right file, or rerun with `--no-model`. Either way, `--no-model` installs without it, and `~/.ophis/bin/ophis -m ophis.setup` fetches it later. |
