@@ -89,11 +89,14 @@ esac
 brew_prefix() {
     local override="$1" formula="$2" found
     if [ -n "$override" ]; then
-        printf '%s\n' "$override"
-        return
+        found="$override"
+    else
+        # `brew --prefix` prints the would-be path even for a formula that is
+        # not installed, so the directory is checked below.
+        found="$(brew --prefix "$formula" 2>/dev/null || true)"
     fi
-    found="$(brew --prefix "$formula" 2>/dev/null)" && [ -n "$found" ] \
-        || die "cannot find $formula: install it with: brew install openssl@3 xz (or set OPHIS_OPENSSL_PREFIX and OPHIS_XZ_PREFIX)"
+    [ -n "$found" ] && [ -d "$found" ] \
+        || die "cannot find $formula${found:+ (no directory $found)}: install it with: brew install openssl@3 xz (or set OPHIS_OPENSSL_PREFIX and OPHIS_XZ_PREFIX to existing directories)"
     printf '%s\n' "$found"
 }
 

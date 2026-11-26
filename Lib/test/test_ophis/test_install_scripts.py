@@ -53,31 +53,55 @@ class ScriptTestCase(OphisTestCase):
 
 
 class BuildScriptTests(ScriptTestCase):
-    OVERRIDES = {"OPHIS_OPENSSL_PREFIX": "/o", "OPHIS_XZ_PREFIX": "/x"}
+    @property
+    def overrides(self):
+        """Environment naming openssl and xz at directories that exist."""
+        o, x = self.tmp_path / "o", self.tmp_path / "x"
+        o.mkdir(exist_ok=True)
+        x.mkdir(exist_ok=True)
+        return {"OPHIS_OPENSSL_PREFIX": str(o), "OPHIS_XZ_PREFIX": str(x)}
 
     def test_build_print_config_defaults(self):
-        out = self.run_script("build.sh", "--print-config", env=self.OVERRIDES)
+        out = self.run_script("build.sh", "--print-config", env=self.overrides)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn(f"prefix={self.fork}/_install", out.stdout)
-        self.assertIn("openssl=/o", out.stdout)
-        self.assertIn("xz=/x", out.stdout)
+        self.assertIn(f"openssl={self.tmp_path}/o", out.stdout)
+        self.assertIn(f"xz={self.tmp_path}/x", out.stdout)
         self.assertRegex(out.stdout, r"(?m)^jobs=[1-9][0-9]*$")
 
     def test_build_print_config_takes_prefix_and_jobs(self):
         out = self.run_script("build.sh", "--prefix", "/tmp/p", "--jobs", "3",
-                              "--print-config", env=self.OVERRIDES)
+                              "--print-config", env=self.overrides)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("prefix=/tmp/p", out.stdout)
         self.assertIn("jobs=3", out.stdout)
 
     def test_build_asks_brew_for_the_library_locations(self):
+        root = self.tmp_path / "cellar"
+        (root / "openssl@3").mkdir(parents=True)
+        (root / "xz").mkdir()
         brew = self.fake_bin("brew", '#!/bin/sh\n'
-                             '[ "$1" = "--prefix" ] && echo "/fake/$2" && exit 0\n'
+                             f'[ "$1" = "--prefix" ] && echo "{root}/$2" && exit 0\n'
                              'exit 1\n')
         out = self.run_script("build.sh", "--print-config", path_dirs=[brew])
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("openssl=/fake/openssl@3", out.stdout)
-        self.assertIn("xz=/fake/xz", out.stdout)
+        self.assertIn(f"openssl={root}/openssl@3", out.stdout)
+        self.assertIn(f"xz={root}/xz", out.stdout)
+
+    def test_build_rejects_a_brew_answer_that_is_not_installed(self):
+        # `brew --prefix` prints the would-be path even for a missing formula.
+        brew = self.fake_bin("brew", '#!/bin/sh\n'
+                             f'echo "{self.tmp_path}/missing/$2"\n')
+        out = self.run_script("build.sh", "--print-config", path_dirs=[brew])
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("brew install openssl@3 xz", out.stderr)
+
+    def test_build_rejects_an_override_that_does_not_exist(self):
+        env = {"OPHIS_OPENSSL_PREFIX": str(self.tmp_path / "nope"),
+               "OPHIS_XZ_PREFIX": str(self.tmp_path)}
+        out = self.run_script("build.sh", "--print-config", env=env)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("brew install openssl@3 xz", out.stderr)
 
     def test_build_without_brew_or_overrides_names_the_fix(self):
         out = self.run_script("build.sh", "--print-config")
@@ -86,12 +110,12 @@ class BuildScriptTests(ScriptTestCase):
 
     def test_build_print_config_writes_nothing(self):
         before = sorted(p.name for p in self.fork.iterdir())
-        self.run_script("build.sh", "--print-config", env=self.OVERRIDES)
+        self.run_script("build.sh", "--print-config", env=self.overrides)
         self.assertEqual(sorted(p.name for p in self.fork.iterdir()), before)
 
     def test_build_rejects_a_bad_job_count(self):
         out = self.run_script("build.sh", "--jobs", "many", "--print-config",
-                              env=self.OVERRIDES)
+                              env=self.overrides)
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("--jobs", out.stderr)
 
