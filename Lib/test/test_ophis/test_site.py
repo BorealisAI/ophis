@@ -562,8 +562,11 @@ class PublishingTests(OphisTestCase):
                               r"\1ophis\2", text, flags=re.M)
             path.write_text(text, encoding="utf-8")
 
-    def run_script(self, *args):
-        return subprocess.run(["sh", str(self.script), *args],
+    def run_script(self, *args, tmpdir=None):
+        env = dict(os.environ)
+        if tmpdir is not None:
+            env["TMPDIR"] = str(tmpdir)
+        return subprocess.run(["sh", str(self.script), *args], env=env,
                               capture_output=True, text=True, timeout=60)
 
     def snapshot(self, root):
@@ -627,6 +630,20 @@ class PublishingTests(OphisTestCase):
                 self.assertEqual(out.returncode, 2, out.stdout + out.stderr)
                 self.assertEqual(out.stdout, "")
                 self.assertEqual(self.snapshot(root), before)
+
+    def test_set_public_address_leaves_no_temporary_files(self):
+        root = self.copy_tree()
+        scratch = self.tmp_path / "scratch"
+        scratch.mkdir()
+        for run in ("changes files", "changes nothing"):
+            with self.subTest(run=run):
+                out = self.run_script("--root", str(root), "acme", "lab",
+                                      tmpdir=scratch)
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertEqual(bool(out.stdout), run == "changes files")
+                self.assertEqual(os.listdir(scratch), [])
+        # the tree itself holds no stray files either
+        self.assertEqual([p for p in root.rglob("set-public-address.*")], [])
 
     def test_set_public_address_keeps_file_modes(self):
         root = self.copy_tree()

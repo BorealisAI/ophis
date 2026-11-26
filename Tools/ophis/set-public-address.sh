@@ -72,8 +72,9 @@ rewrite() {
            "$1"
 }
 
-# The work copy lives outside the tree and goes away on exit or interrupt.
-tmp=
+# One work file, outside the tree, reused for every file and removed on exit or
+# interrupt.
+tmp=$(mktemp "${TMPDIR:-/tmp}/set-public-address.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -82,7 +83,6 @@ trap 'exit 143' TERM
 process() {
     file=$1
     [ -f "$file" ] && [ ! -L "$file" ] || return 0
-    tmp=$(mktemp "${TMPDIR:-/tmp}/set-public-address.XXXXXX")
     if rewrite "$file" >"$tmp" && ! cmp -s "$file" "$tmp"; then
         cat "$tmp" >"$file"          # keeps the file's mode and owner
         printf '%s\n' "${file#"$root"/}"
