@@ -49,6 +49,16 @@ git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis
 ~/.ophis/src/Tools/ophis/install.sh
 ```
 
+If `~/.ophis/src` already exists (you are rerunning after a failure, or
+starting over from the top of this file), skip the clone: `git clone` refuses
+to write into an existing directory. Rerun only the install command. This line
+does both cases:
+
+```sh
+[ -d ~/.ophis/src ] || git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+~/.ophis/src/Tools/ophis/install.sh
+```
+
 `--preflight-only` checks everything listed above, changes nothing, and ends
 with `OPHIS-INSTALL PREFLIGHT OK prefix=<dir>`. Run it first. If it fails, it
 prints every problem with its fix, then one `OPHIS-INSTALL FAILED` line (see
@@ -145,16 +155,19 @@ OPHIS-INSTALL FAILED stage=<name> reason=<short> fix="<command>"
 ```
 
 and the exit status names the stage. Run the `fix` command, then run the same
-install command again; it resumes. The full output is in
+install command again; it resumes. `stamp-failed`, at any of build, install,
+model or verify, means the stage finished but its progress marker could not be
+written under `~/.ophis/.stamps`: make that directory writable
+(`chmod u+w ~/.ophis/.stamps`) or free disk space, and rerun. The full output is in
 `~/.ophis/install.log` once preflight has passed.
 
 | Stage | Exit | Meaning | Reasons | What to do |
 |---|---|---|---|---|
 | `preflight` | 10 | The machine or the options are not right. Nothing was built. | `not-apple-silicon`, `missing-tools`, `low-disk`, `unsafe-prefix`, `not-an-ophis-directory`, `model-file-missing`, `unsafe-shell-file`, `bad-arguments`, `unwritable-prefix`, `preflight-failed` (more than one problem: each was printed above with its fix); from the bootstrap also `clone-failed`, `incomplete-checkout` | Run the `fix` command. `not-apple-silicon` has no fix: Ophis runs only on Apple silicon Macs. |
-| `build` | 20 | Compiling the interpreter or the engine failed. | `build-failed` | Read the end of `~/.ophis/install.log`, fix the cause (often a missing tool or no network), and rerun. |
-| `install` | 30 | `make install` into `~/.ophis/python` failed, or `~/.ophis/bin`, the uninstaller or the install record could not be written. | `make-install-failed`, `bin-setup-failed`, `uninstaller-copy-failed`, `marker-write-failed` | Rerun the same command. |
-| `model` | 40 | The model download or check failed. | `model-download-failed` | Rerun: the download resumes. Or rerun with `--no-model` and fetch it later with `~/.ophis/bin/ophis -m ophis.setup`. |
-| `verify` | 50 | The installed interpreter does not pass its own checks. | `doctor-failed`, `uv-check-failed`, `uv-venv-failed` | Run the `fix` command (`~/.ophis/bin/ophis -m ophis.doctor`) and read the `fail` line. The uv reasons appear only when `uv` is installed. |
+| `build` | 20 | Compiling the interpreter or the engine failed. | `build-failed`, `stamp-failed` | Read the end of `~/.ophis/install.log`, fix the cause (often a missing tool or no network), and rerun. |
+| `install` | 30 | `make install` into `~/.ophis/python` failed, or `~/.ophis/bin`, the uninstaller or the install record could not be written. | `make-install-failed`, `bin-setup-failed`, `uninstaller-copy-failed`, `marker-write-failed`, `stamp-failed` | Rerun the same command. |
+| `model` | 40 | The model download or check failed. | `model-download-failed`, `stamp-failed` | Rerun: the download resumes. Or rerun with `--no-model` and fetch it later with `~/.ophis/bin/ophis -m ophis.setup`. |
+| `verify` | 50 | The installed interpreter does not pass its own checks. | `doctor-failed`, `uv-check-failed`, `uv-venv-failed`, `stamp-failed` | Run the `fix` command (`~/.ophis/bin/ophis -m ophis.doctor`) and read the `fail` line. The uv reasons appear only when `uv` is installed. |
 | `report` | 60 | The install itself succeeded, but the PATH line could not be written to the shell file (only with `--add-to-path`). | `shell-file-unwritable` | Make the shell file writable, or add the line yourself: `export PATH="$HOME/.ophis/bin:$PATH"`. |
 
 ## Configure

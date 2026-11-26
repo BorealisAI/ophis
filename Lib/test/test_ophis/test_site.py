@@ -135,10 +135,49 @@ class SiteTests(OphisTestCase):
                     self.assertIn(flag, known[command])
         return checked
 
-    def installer_reasons(self):
-        reasons = set(re.findall(r"\bfail \w+ \d+ ([a-z][a-z-]*)", self.installer))
-        reasons |= set(re.findall(r"\bproblem ([a-z][a-z-]*) ", self.installer))
-        return reasons
+    def installer_failures(self):
+        """Every (stage, exit code, reason) the installer can end with.
+
+        Three shapes of `fail` call exist, and any other shape fails the
+        test rather than being skipped:
+          fail STAGE CODE REASON ...        literal stage, code and reason
+          fail preflight 10 "$LAST_REASON"  the reason of a `problem` call
+          fail "$1" "$2" REASON ...         inside stamp(); the stage and code
+                                            are those of each `stamp STAGE CODE`
+        """
+        failures = set()
+        stamp_reasons = set()
+        problems = set(re.findall(r"\bproblem ([a-z][a-z-]*) ", self.installer))
+        self.assertTrue(problems)
+        for line in self.installer.splitlines():
+            if line.lstrip().startswith("#") or re.search(r"\bfail\(\)", line):
+                continue
+            for call in re.finditer(r"\bfail\s+(\S+)\s+(\S+)\s+(\S+)", line):
+                stage, code, reason = call.groups()
+                if re.fullmatch(r"[a-z]+", stage) and code.isdigit():
+                    if reason == '"$LAST_REASON"':
+                        failures |= {(stage, code, p) for p in problems}
+                    elif re.fullmatch(r"[a-z][a-z-]*", reason):
+                        failures.add((stage, code, reason))
+                    else:
+                        self.fail(f"unexpected fail reason shape: {line.strip()}")
+                elif (stage, code) == ('"$1"', '"$2"') and "stamp()" in line \
+                        and re.fullmatch(r"[a-z][a-z-]*", reason):
+                    stamp_reasons.add(reason)
+                else:
+                    self.fail(f"unexpected fail call shape: {line.strip()}")
+        stamps = set(re.findall(r"(?m)^\s*stamp ([a-z]+) (\d+)\s*$", self.installer))
+        if stamp_reasons:
+            self.assertTrue(stamps, "stamp() can fail but no `stamp STAGE CODE` call found")
+        for stage, code in stamps:
+            failures |= {(stage, code, r) for r in stamp_reasons}
+        return failures
+
+    def table_rows(self):
+        """{stage: (exit code, row text)} of the failure table."""
+        table = section(self.install_md, "If it fails")
+        return {m.group(1): (m.group(2), m.group(0)) for m in
+                re.finditer(r"(?m)^\| `([a-z]+)` \| (\d+) \|.*$", table)}
 
     # -------------------------------------------------------------- tests
 
@@ -165,21 +204,23 @@ class SiteTests(OphisTestCase):
         self.assertGreater(self.check_flags(lines, known, "index.html"), 3)
 
     def test_failure_table_matches_the_installer(self):
-        table = section(self.install_md, "If it fails")
-        documented = set(re.findall(r"(?m)^\| `([a-z]+)` \| (\d+) \|", table))
-        from_script = set(re.findall(r"\bfail ([a-z]+) (\d+) ", self.installer))
+        documented = {(stage, code) for stage, (code, _) in self.table_rows().items()}
+        from_script = {(stage, code) for stage, code, _ in self.installer_failures()}
         self.assertEqual(documented, from_script)
         for stage in ("preflight", "build", "install", "model", "verify", "report"):
             self.assertIn(stage, {s for s, _ in documented})
 
-    def test_failure_table_names_every_reason_the_installer_can_give(self):
-        table = section(self.install_md, "If it fails")
-        bootstrap = set(re.findall(r"\bfail ([a-z][a-z-]*) ", self.bootstrap))
-        reasons = self.installer_reasons() | bootstrap
-        self.assertGreater(len(reasons), 8)
-        for reason in sorted(reasons):
-            with self.subTest(reason=reason):
-                self.assertIn(f"`{reason}`", table)
+    def test_failure_table_names_every_reason_in_its_stages_row(self):
+        rows = self.table_rows()
+        failures = self.installer_failures()
+        failures |= {("preflight", "10", r) for r in
+                     re.findall(r"\bfail ([a-z][a-z-]*) ", self.bootstrap)}
+        self.assertGreater(len({r for _, _, r in failures}), 8)
+        for stage, code, reason in sorted(failures):
+            with self.subTest(stage=stage, reason=reason):
+                self.assertIn(stage, rows)
+                self.assertEqual(rows[stage][0], code)
+                self.assertIn(f"`{reason}`", rows[stage][1])
 
     def test_success_line_matches_the_installer(self):
         template = re.search(r'say "(OPHIS-INSTALL OK [^"]*)"', self.installer).group(1)

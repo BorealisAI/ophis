@@ -61,10 +61,10 @@
     <p>If you use a coding agent, give it this line. The file it points to is
     written for agents: it has the checks to run first, what success looks
     like, and what each failure means.</p>
-    <pre class="agent"><code>Install Ophis by following https://OWNER.github.io/ophis/install.md</code></pre>
+    <pre class="agent" tabindex="0"><code>Install Ophis by following https://OWNER.github.io/ophis/install.md</code></pre>
 
     <p>To install it yourself, run:</p>
-    <pre><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh</code></pre>
+    <pre tabindex="0"><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh</code></pre>
     <p>The script clones the <code>ophis-0.7.0</code> release into
     <code>~/.ophis/src</code> and builds, installs and checks it under
     <code>~/.ophis</code>. It never uses <code>sudo</code>, never prompts, and
@@ -73,15 +73,15 @@
     resumes where it stopped.</p>
     <p>To check the machine first and change nothing, or to install without
     the model, pass options after <code>sh -s --</code>:</p>
-    <pre><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --preflight-only
+    <pre tabindex="0"><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --preflight-only
 curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --no-model</code></pre>
     <p>The result is one command, <code>~/.ophis/bin/ophis</code>. It does not
     replace or shadow <code>python3</code>. To put it on your
     <code>PATH</code>, add this line to <code>~/.zshrc</code> (or pass
     <code>--add-to-path</code>, which does it for you):</p>
-    <pre><code>export PATH="$HOME/.ophis/bin:$PATH"</code></pre>
+    <pre tabindex="0"><code>export PATH="$HOME/.ophis/bin:$PATH"</code></pre>
     <p>Then check it:</p>
-    <pre><code>ophis --version
+    <pre tabindex="0"><code>ophis --version
 ophis -m ophis.doctor</code></pre>
     <p>The first prints <code>Python 3.14.7 (Ophis 0.7.0)</code>. The second
     checks the engine, the GPU, the model and the rest, and ends with
@@ -93,8 +93,8 @@ ophis -m ophis.doctor</code></pre>
   <section aria-labelledby="configure">
     <h2 id="configure">Configure</h2>
     <p>Ophis is configured with environment variables, each with a
-    <code>-X ophis_&lt;name&gt;</code> spelling for a single run. All are off
-    by default.</p>
+    <code>-X ophis_&lt;name&gt;</code> spelling for a single run. All are off or
+    unset by default.</p>
     <dl class="settings">
       <div><dt><code>OPHIS_MODEL</code></dt><dd>A GGUF model file to use in place of the default.</dd></div>
       <div><dt><code>OPHIS_MODELS_DIR</code></dt><dd>Where model files are kept.</dd></div>
@@ -104,7 +104,7 @@ ophis -m ophis.doctor</code></pre>
       <div><dt><code>OPHIS_SEALED</code></dt><dd>No <code>posit</code> asks the model; each raises instead.</dd></div>
       <div><dt><code>OPHIS_WORKBENCH</code></dt><dd>A process parks at a breakpoint or failure and lets an outside tool inspect it.</dd></div>
     </dl>
-    <pre><code>OPHIS_SMART_ERRORS=1 ophis app.py
+    <pre tabindex="0"><code>OPHIS_SMART_ERRORS=1 ophis app.py
 ophis -X ophis_live_heal app.py</code></pre>
   </section>
 
@@ -112,7 +112,7 @@ ophis -X ophis_live_heal app.py</code></pre>
     <h2 id="use">Use</h2>
     <p>A <code>posit</code> states what a value should be. The annotation is the
     contract the answer must meet.</p>
-    <pre><code>names = ["Ada Lovelace", "Grace Hopper", "Alan Turing"]
+    <pre tabindex="0"><code>names = ["Ada Lovelace", "Grace Hopper", "Alan Turing"]
 surnames: list[str] = posit "the family name of each person" given names
 print(surnames)</code></pre>
     <p>What this prints is the model's answer, and it can be wrong. An answer
@@ -127,7 +127,7 @@ print(surnames)</code></pre>
   <section aria-labelledby="uv">
     <h2 id="uv">uv</h2>
     <p>Give uv the path to <code>ophis</code>:</p>
-    <pre><code>uv venv --python ~/.ophis/bin/ophis
+    <pre tabindex="0"><code>uv venv --python ~/.ophis/bin/ophis
 uv run --python ~/.ophis/bin/ophis app.py
 export UV_PYTHON=~/.ophis/bin/ophis</code></pre>
     <p>Every environment made this way shares the one model in
@@ -137,7 +137,7 @@ export UV_PYTHON=~/.ophis/bin/ophis</code></pre>
 
   <section aria-labelledby="remove">
     <h2 id="remove">Remove</h2>
-    <pre><code>~/.ophis/bin/ophis-uninstall --dry-run
+    <pre tabindex="0"><code>~/.ophis/bin/ophis-uninstall --dry-run
 ~/.ophis/bin/ophis-uninstall --yes</code></pre>
     <p>The first shows what will go; the second removes <code>~/.ophis</code>
     and the <code>PATH</code> line the installer added, and nothing else.
