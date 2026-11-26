@@ -69,6 +69,13 @@ class TestChecks(DoctorTestCase):
     def test_version_ok(self):
         self.assertEqual(self.check("version").status, "ok")
 
+    def test_version_names_the_commit_it_was_built_from(self):
+        self.setattr(sys, "_git", ("CPython", "heads/x", "abc1234def"))
+        detail = self.check("version").detail
+        self.assertTrue(detail.endswith(", built from abc1234def"), detail)
+        self.setattr(sys, "_git", ("CPython", "", ""))
+        self.assertNotIn("built from", self.check("version").detail)
+
     def test_engine_fail_names_build_script(self):
         def missing():
             raise ImportError("No module named _ophis_llm")

@@ -168,7 +168,7 @@ engine_cmake() {
     if [ ! -x "$venv/bin/cmake" ]; then
         echo "==> cmake not found; installing it with pip into $venv (build-time only)"
         python3 -m venv "$venv" || die "python3 -m venv failed; install CMake and rerun"
-        "$venv/bin/pip" install -q --disable-pip-version-check cmake || die "pip install cmake failed; install CMake and rerun"
+        "$venv/bin/pip" install -q --disable-pip-version-check --no-cache-dir cmake || die "pip install cmake failed; install CMake and rerun"
     fi
     CMAKE="$venv/bin/cmake"
 }

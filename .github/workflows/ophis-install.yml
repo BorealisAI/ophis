@@ -20,6 +20,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build tools
         run: brew install openssl@3 xz
+      - name: Record the shell file
+        run: |
+          if [ -e "$HOME/.zshrc" ]; then shasum "$HOME/.zshrc"; else echo absent; fi > "$RUNNER_TEMP/zshrc.before"
       - name: Install
         run: Tools/ophis/install.sh --no-model --prefix "$RUNNER_TEMP/ophis"
       - name: Doctor
@@ -38,3 +41,6 @@ jobs:
         run: |
           "$RUNNER_TEMP/ophis/bin/ophis-uninstall" --yes
           test ! -e "$RUNNER_TEMP/ophis"
+          if [ -e "$HOME/.zshrc" ]; then shasum "$HOME/.zshrc"; else echo absent; fi > "$RUNNER_TEMP/zshrc.after"
+          cmp "$RUNNER_TEMP/zshrc.before" "$RUNNER_TEMP/zshrc.after"
+          test ! -e "$HOME/Library/Application Support/ophis"

@@ -119,6 +119,19 @@ class BuildScriptTests(ScriptTestCase):
         self.run_script("build.sh", "--print-config", env=self.overrides)
         self.assertEqual(sorted(p.name for p in self.fork.iterdir()), before)
 
+    def test_build_keeps_pips_cache_out_of_the_home_directory(self):
+        source = (self.scripts_dir() / "build.sh").read_text()
+        installs = re.findall(r"(?m)^.*pip\S* install .*$", source)
+        self.assertTrue(installs)
+        for line in installs:
+            with self.subTest(line=line.strip()):
+                self.assertIn("--no-cache-dir", line)
+
+    def test_a_version_bump_rebuilds_the_objects_that_include_the_version(self):
+        makefile = (self.fork / "Makefile.pre.in").read_text()
+        headers = re.search(r"(?ms)^PYTHON_HEADERS= \\\n(.*?)\n\n", makefile).group(1)
+        self.assertIn("$(srcdir)/Include/ophis_version.h", headers)
+
     def test_build_rejects_a_bad_job_count(self):
         out = self.run_script("build.sh", "--jobs", "many", "--print-config",
                               env=self.overrides)

@@ -73,6 +73,13 @@ def _resolve_posit() -> str:
     return repr(namespace["x"])
 
 
+def _built_from() -> str:
+    """", built from <commit>" when the interpreter knows its commit."""
+    git = getattr(sys, "_git", None)
+    commit = git[2] if git and len(git) > 2 else ""
+    return f", built from {commit}" if commit else ""
+
+
 def _check_version() -> Check:
     import ophis
     implementation = getattr(sys.implementation, "ophis_version", None)
@@ -81,9 +88,11 @@ def _check_version() -> Check:
                      "Tools/ophis/build.sh")
     if implementation != ophis.__version__:
         return Check("version", WARN,
-                     f"interpreter says Ophis {implementation}, library says {ophis.__version__}",
+                     f"interpreter says Ophis {implementation}, library says "
+                     f"{ophis.__version__}{_built_from()}",
                      "Tools/ophis/build.sh")
-    return Check("version", OK, f"Ophis {implementation} on Python {platform_python()}")
+    return Check("version", OK,
+                 f"Ophis {implementation} on Python {platform_python()}{_built_from()}")
 
 
 def platform_python() -> str:

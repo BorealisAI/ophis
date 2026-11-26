@@ -135,7 +135,7 @@ Then check the result yourself:
 A healthy report (memory and GPU depend on the Mac):
 
 ```text
-ok    version   Ophis 0.7.0 on Python 3.14.7
+ok    version   Ophis 0.7.0 on Python 3.14.7, built from 1eefd12276c
 ok    platform  darwin arm64
 ok    memory    24 GiB
 ok    engine    _ophis_llm loaded

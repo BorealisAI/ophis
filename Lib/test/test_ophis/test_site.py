@@ -813,6 +813,12 @@ class PublishingTests(OphisTestCase):
                 self.assertIn(command, install)
         self.assertIn("uv venv", install)
         self.assertRegex(install, r'(?m)^\s+test ! -e "\$RUNNER_TEMP/ophis"')
+        # ... and that the uninstaller left the home directory as it found it.
+        uninstall = install[install.index("name: Uninstall"):]
+        self.assertIn('test ! -e "$HOME/Library/Application Support/ophis"', uninstall)
+        self.assertIn("zshrc", install[:install.index("name: Install\n")])
+        self.assertIn('cmp "$RUNNER_TEMP/zshrc.before" "$RUNNER_TEMP/zshrc.after"',
+                      uninstall)
         # pages: the default branch, only when site/ changes, or by hand
         self.assertRegex(pages, r"(?m)^  workflow_dispatch:")
         self.assertRegex(pages, r"(?m)^  push:\n    branches: \[ophis-stdlib\]\n"

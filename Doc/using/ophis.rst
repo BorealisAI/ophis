@@ -133,7 +133,8 @@ Checking an installation
 
 The first prints ``Python 3.14.7 (Ophis 0.7.0)``.  The second checks the
 version, platform, memory, engine, GPU, model, workbench, ``PATH`` and
-settings, one line each, as ``ok``, ``warn`` or ``fail``.  It ends with
+settings, one line each, as ``ok``, ``warn`` or ``fail``; the version line
+also names the commit that the interpreter was built from.  It ends with
 ``ophis doctor: ok`` when every check is ``ok``, or with ``ophis doctor: N
 warnings, no failures`` (``1 warning`` for one) when it found only warnings.  A
 ``warn`` is not a failure: the ``path`` check warns until
