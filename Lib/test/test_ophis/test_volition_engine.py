@@ -476,6 +476,140 @@ class VolitionEngineTests(OphisTestCase):
         hero = Hero("Rin", 10)
         self.assertEqual(spring(hero).hp, 7)
 
+    # Generic and union annotations are checked structurally. Before, a
+    # subscripted generic was CALLED as a predicate (`list[int](value)`
+    # builds a list and tests its truthiness), and a union, not being
+    # callable, accepted anything.
+
+    def test_check_contract_list_of_int_accepts_an_empty_list(self):
+        self.assertIs(volition._check_contract([], list[int]), True)
+
+    def test_check_contract_list_of_int_checks_elements(self):
+        self.assertIs(volition._check_contract([1, 2], list[int]), True)
+        self.assertIs(volition._check_contract(["wrong"], list[int]), False)
+        self.assertIs(volition._check_contract((1, 2), list[int]), False)
+
+    def test_check_contract_dict_checks_keys_and_values(self):
+        self.assertIs(volition._check_contract({}, dict[str, float]), True)
+        self.assertIs(volition._check_contract({"usd": 1.0}, dict[str, float]), True)
+        self.assertIs(volition._check_contract({"usd": "1.0"}, dict[str, float]), False)
+        self.assertIs(volition._check_contract({1: 1.0}, dict[str, float]), False)
+
+    def test_check_contract_tuple_fixed_and_variadic(self):
+        self.assertIs(volition._check_contract((1, "a"), tuple[int, str]), True)
+        self.assertIs(volition._check_contract((1, 2), tuple[int, str]), False)
+        self.assertIs(volition._check_contract((1,), tuple[int, str]), False)
+        self.assertIs(volition._check_contract((), tuple[int, ...]), True)
+        self.assertIs(volition._check_contract((1, 2, 3), tuple[int, ...]), True)
+        self.assertIs(volition._check_contract((1, "a"), tuple[int, ...]), False)
+
+    def test_check_contract_set_checks_elements(self):
+        self.assertIs(volition._check_contract(set(), set[str]), True)
+        self.assertIs(volition._check_contract({"a"}, set[str]), True)
+        self.assertIs(volition._check_contract({1}, set[str]), False)
+
+    def test_check_contract_union_rejects_a_value_of_neither_type(self):
+        self.assertIs(volition._check_contract(1, int | str), True)
+        self.assertIs(volition._check_contract("a", int | str), True)
+        self.assertIs(volition._check_contract(object(), int | str), False)
+        self.assertIs(volition._check_contract(object(), typing.Union[int, str]), False)
+
+    def test_check_contract_optional_accepts_none(self):
+        self.assertIs(volition._check_contract(None, int | None), True)
+        self.assertIs(volition._check_contract(None, typing.Optional[int]), True)
+        self.assertIs(volition._check_contract("a", int | None), False)
+
+    def test_check_contract_literal(self):
+        self.assertIs(volition._check_contract("north", typing.Literal["north", "south"]), True)
+        self.assertIs(volition._check_contract("up", typing.Literal["north", "south"]), False)
+
+    def test_check_contract_nested_generics(self):
+        self.assertIs(volition._check_contract({"a": [1, None]}, dict[str, list[int | None]]), True)
+        self.assertIs(volition._check_contract({"a": [1, "x"]}, dict[str, list[int | None]]), False)
+
+    def test_check_contract_any_and_annotated(self):
+        self.assertIs(volition._check_contract(object(), typing.Any), True)
+        self.assertIs(volition._check_contract(3, typing.Annotated[int, "positive"]), True)
+        self.assertIs(volition._check_contract("3", typing.Annotated[int, "positive"]), False)
+
+    def test_check_contract_unrecognised_generic_checks_the_origin_type_only(self):
+        self.assertIs(volition._check_contract(iter([1]), collections.abc.Iterator[int]), True)
+        self.assertIs(volition._check_contract(5, collections.abc.Iterator[int]), False)
+
+    def test_check_contract_int_satisfies_float(self):
+        self.assertIs(volition._check_contract(1, float), True)
+        self.assertIs(volition._check_contract(1.5, float), True)
+        self.assertIs(volition._check_contract("1", float), False)
+
+    def test_check_contract_int_satisfies_float_inside_containers_and_unions(self):
+        self.assertIs(volition._check_contract([1, 2.5], list[float]), True)
+        self.assertIs(volition._check_contract({"usd": 1}, dict[str, float]), True)
+        self.assertIs(volition._check_contract(1, float | None), True)
+
+    def test_check_contract_bool_satisfies_float_as_it_satisfies_int(self):
+        # PEP 484 without exceptions: bool is an int, and an int is a float.
+        self.assertIs(volition._check_contract(True, int), True)
+        self.assertIs(volition._check_contract(True, float), True)
+        self.assertIs(volition._check_contract([True], list[float]), True)
+
+    def test_check_contract_float_does_not_satisfy_int(self):
+        self.assertIs(volition._check_contract(1.0, int), False)
+
+    def test_check_contract_predicate_still_applies(self):
+        self.assertIs(volition._check_contract(5, lambda v: v > 3), True)
+        self.assertIs(volition._check_contract(1, lambda v: v > 3), False)
+
+    def test_statement_block_that_never_binds_result_does_not_inherit_the_callers(self):
+        gate, value = volition._eval_code("x = 1", {"result": 73})
+        self.assertFalse(gate.passed)
+        self.assertEqual(gate.gate, "sandbox-exec")
+        self.assertIsNone(value)
+
+    def test_statement_block_conditional_path_that_skips_result_does_not_inherit(self):
+        gate, _ = volition._eval_code("if flag:\n    result = 1\n", {"result": 73, "flag": False})
+        self.assertFalse(gate.passed)
+
+    def test_statement_block_may_bind_result_to_none(self):
+        gate, value = volition._eval_code("x = 1\nresult = None", {"result": 73})
+        self.assertTrue(gate.passed)
+        self.assertIsNone(value)
+
+    def test_statement_block_may_read_and_rebind_an_ambient_result(self):
+        gate, value = volition._eval_code("result = result + 1", {"result": 73})
+        self.assertTrue(gate.passed, gate.detail)
+        self.assertEqual(value, 74)
+
+    def test_statement_block_may_rebind_result_to_the_same_object(self):
+        gate, value = volition._eval_code("total = result\nresult = total", {"result": 73})
+        self.assertTrue(gate.passed, gate.detail)
+        self.assertEqual(value, 73)
+
+    def test_statement_block_may_bind_result_by_loop_or_augmented_assignment(self):
+        gate, value = volition._eval_code("result += 1", {"result": 73})
+        self.assertEqual((gate.passed, value), (True, 74))
+        gate, value = volition._eval_code("for result in items:\n    pass", {"result": 73, "items": [1, 2]})
+        self.assertEqual((gate.passed, value), (True, 2))
+
+    def test_statement_block_function_can_read_the_ambient_result(self):
+        code = "def bump():\n    return result + 1\nresult = bump()"
+        gate, value = volition._eval_code(code, {"result": 73})
+        self.assertEqual((gate.passed, value), (True, 74))
+
+    def test_statement_block_that_deletes_result_has_not_bound_it(self):
+        gate, _ = volition._eval_code("result = 1\ndel result", {"result": 73})
+        self.assertFalse(gate.passed)
+
+    def test_statement_block_function_sees_names_the_block_bound(self):
+        code = "bonus = 5\ndef f(x):\n    return x + bonus\nresult = f"
+        gate, value = volition._eval_code(code, {})
+        self.assertTrue(gate.passed, gate.detail)
+        self.assertEqual(value(1), 6)
+
+    def test_expression_may_still_read_an_ambient_name_called_result(self):
+        gate, value = volition._eval_code("result + 1", {"result": 73})
+        self.assertTrue(gate.passed)
+        self.assertEqual(value, 74)
+
     def test_check_contract_callable_annotation_correct_arity(self):
         self.assertIs(volition._check_contract(lambda h: h, typing.Callable[[Hero], Hero]), True)
 

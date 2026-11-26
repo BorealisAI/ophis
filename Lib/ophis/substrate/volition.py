@@ -91,6 +91,7 @@ import importlib
 import inspect
 import os
 import sys
+import types
 import typing
 from contextlib import contextmanager
 from types import FrameType, ModuleType
@@ -440,11 +441,28 @@ def _eval_code(code: str, namespace: dict) -> tuple[GateResult, object]:
             # `eval_globals`, AND it's what any `def`/`class` defined here
             # closes over as `__globals__` -- the same reasoning as the
             # eval-mode merge above, just for exec.
+            # The block's top-level names are stored THROUGH `_BoundNames`,
+            # which writes them into `eval_globals` (so the paragraph above
+            # still holds: one dict, and it is every def's `__globals__`)
+            # and records which names the block itself bound. An ambient
+            # `result` stays readable -- `result = result + 1` is ordinary
+            # Python -- but a block that never assigns `result`, or skips
+            # the assignment on the path taken, fails the gate below
+            # instead of returning the caller's own `result`.
+            ambient = eval_globals.get("result", _UNBOUND)
+            names = _BoundNames(eval_globals)
             exec(  # noqa: S102 -- gated above; NOT a security sandbox, see module docstring
                 compile(tree, "<ophis-posit>", "exec"),
                 eval_globals,
+                names,
             )
-            if "result" not in eval_globals:
+            # Bound at the top level, or rebound by a function the block
+            # ran that declares `global result` (which stores straight into
+            # the dict, so only the changed object shows it).
+            bound = "result" in names.bound or (
+                "result" in eval_globals and eval_globals["result"] is not ambient
+            )
+            if not bound:
                 return GateResult(
                     False,
                     "sandbox-exec",
@@ -457,6 +475,31 @@ def _eval_code(code: str, namespace: dict) -> tuple[GateResult, object]:
         if set_hook is not None:
             set_hook(previous_hook)
     return GateResult(True), value
+
+
+_UNBOUND = object()
+
+
+class _BoundNames:
+    """The locals mapping a statement block runs with. Reads and writes go
+    to `namespace` (the block's globals), so the block behaves exactly as if
+    it ran with that one dict; `bound` is the set of names the block's own
+    top-level code stored and has not since deleted."""
+
+    def __init__(self, namespace: dict) -> None:
+        self._namespace = namespace
+        self.bound: set[str] = set()
+
+    def __getitem__(self, name):
+        return self._namespace[name]
+
+    def __setitem__(self, name, value) -> None:
+        self._namespace[name] = value
+        self.bound.add(name)
+
+    def __delitem__(self, name) -> None:
+        del self._namespace[name]
+        self.bound.discard(name)
 
 
 def _is_callable_annotation(contract: object) -> bool:
@@ -525,11 +568,69 @@ def _callable_annotation_arity_ok(value: object, contract: object) -> bool:
     return min_args <= expected_arity <= max_args
 
 
+def _check_generic(value: object, origin: object, args: tuple) -> bool:
+    """Structural check for a subscripted annotation (`list[int]`,
+    `dict[str, float]`, `tuple[int, ...]`, `int | None`, `Literal[...]`,
+    `Annotated[T, ...]`). An origin not listed here is checked by
+    `isinstance` against the origin alone, its arguments ignored."""
+    if origin is typing.Union or origin is types.UnionType:
+        return any(_check_contract(value, arg) for arg in args)
+    if origin is typing.Literal:
+        return any(type(value) is type(arg) and value == arg for arg in args)
+    if origin is typing.Annotated:
+        return _check_contract(value, args[0])
+    if not isinstance(origin, type):
+        return True  # a typing form with nothing checkable at runtime
+    try:
+        if not isinstance(value, origin):
+            return False
+    except TypeError:
+        return True
+    if not args:
+        return True
+    if origin is tuple:
+        if len(args) == 2 and args[1] is Ellipsis:
+            return all(_check_contract(item, args[0]) for item in value)
+        if args == ((),):  # tuple[()]
+            return len(value) == 0
+        return len(value) == len(args) and all(
+            _check_contract(item, arg) for item, arg in zip(value, args)
+        )
+    if origin in (list, set, frozenset, collections.deque) and len(args) == 1:
+        return all(_check_contract(item, args[0]) for item in value)
+    if origin in (dict, collections.defaultdict, collections.OrderedDict) and len(args) == 2:
+        return all(
+            _check_contract(k, args[0]) and _check_contract(v, args[1]) for k, v in value.items()
+        )
+    return True
+
+
 def _check_contract(value: object, contract) -> bool:
+    """Does `value` satisfy the annotation or predicate `contract`?
+
+    - a plain type: `isinstance`. `float` also accepts an `int`, as in
+      PEP 484; the value is returned as it is, unconverted.
+    - a union, `Optional`, `Literal`, `Annotated`, or a subscripted
+      `list`/`set`/`frozenset`/`tuple`/`dict`: checked structurally, element
+      by element (see `_check_generic`). An empty container satisfies it.
+    - `Callable[[...], R]`: callable, with a compatible arity. Argument and
+      return TYPES are not checked.
+    - any other callable: a predicate, called with the value.
+    - anything else (`Any`, a TypeVar, a string annotation): accepts."""
     if contract is None:
+        return True
+    if contract is typing.Any:
         return True
     if _is_callable_annotation(contract):
         return callable(value) and _callable_annotation_arity_ok(value, contract)
+    origin = typing.get_origin(contract)
+    if origin is not None:
+        return _check_generic(value, origin, typing.get_args(contract))
+    if contract is float:
+        # An int is an acceptable float, as it is to a type checker (PEP 484;
+        # a model asked for a rate writes `1` as readily as `1.0`). The value
+        # is not converted.
+        return isinstance(value, (int, float))
     if isinstance(contract, type):
         return isinstance(value, contract)
     if callable(contract):
