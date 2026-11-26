@@ -87,7 +87,8 @@ Options (all optional; `~/.ophis/src/Tools/ophis/install.sh --help` lists them):
   same). The rest of this file assumes `~/.ophis`.
 - `--force-model`, `--without-workbench`, `--jobs N`: see `--help`.
 
-The run takes 20 to 40 minutes, mostly the build and the download. It never
+The build and install take about 5 to 15 minutes, depending on the Mac;
+downloading the 7.1 GB model adds time that depends on the connection. It never
 reads standard input, so it can run unattended. Everything it prints is also
 appended to `~/.ophis/install.log`. If it stops, run the same command again: it
 resumes after the last finished stage, and a download continues where it
@@ -139,11 +140,15 @@ doctor exits 1 only when a check says `fail`. To also run one real `posit`
 
 ## Time and disk
 
-- Time: 20 to 40 minutes on a first install. A rerun of a finished install
-  skips every stage and takes seconds.
-- Disk after the install: about 1.3 GB without the model, about 8.5 GB with it.
-  The build needs more while it runs, hence the 12 GB check (3 GB with
-  `--no-model`).
+- Time: the build and install take about 5 to 15 minutes, depending on the
+  Mac (5 minutes 16 seconds measured on an M5 Pro, from preflight to
+  `OPHIS-INSTALL OK`, with the model linked from an existing file).
+  Downloading the 7.1 GB model is extra and depends on the connection. A rerun
+  of a finished install skips every stage and takes about a second.
+- Disk after the install: about 1 GB without the model (the source and its
+  build tree, about 470 MB, and the installed interpreter, about 320 MB), and
+  about 8 GB with it. Before it starts, the installer checks for 12 GB free
+  (3 GB with `--no-model`).
 - Memory: 16 GB to run the model.
 
 ## If it fails

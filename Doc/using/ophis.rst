@@ -66,8 +66,10 @@ The machine needs 16 GB of memory to run the model (with less, the install
 skips the model), 12 GB of free disk space (3 GB with ``--no-model``), the
 Xcode command-line tools, and Homebrew's ``openssl@3`` and ``xz``.  It needs
 the network to fetch the source, the model engine and the model (7.1 GB).  The
-first install takes 20 to 40 minutes.  Clone the release, check the machine,
-then install::
+build and install take about 5 to 15 minutes, depending on the Mac;
+downloading the model is extra and depends on the connection.  Afterwards the
+installation uses about 1 GB without the model and about 8 GB with it.  Clone
+the release, check the machine, then install::
 
    git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
    ~/.ophis/src/Tools/ophis/install.sh --preflight-only
