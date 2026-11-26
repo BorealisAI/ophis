@@ -22,9 +22,12 @@ best-effort and never raises into the caller.
 Gates before a write: the flag is on, the run actually healed, the file is
 under `root`, the file is not part of the Python distribution or an installed
 package (the standard library and every site directory are refused even when
-`root` contains them), and the change is small enough
+`root` contains them), the change is small enough
 (the blast-radius guard holds a large or divergent rewrite in memory rather
-than writing it). A `.brk` backup chain is rotated before each write, and every
+than writing it), the target is a module-level function (a method or nested
+function is refused, never matched by name alone), and the definition in the
+file is still the one the fix was made against (a file edited since is held,
+not overwritten). A `.brk` backup chain is rotated before each write, and every
 outcome is logged to `.ophis/heals.jsonl`.
 """
 from __future__ import annotations
@@ -117,6 +120,24 @@ def is_distribution_file(path) -> bool:
     return any(_under(file, d) for d in _distribution_dirs())
 
 
+_STALE_REASON = "source changed since the fix was computed"
+
+# (file, qualname) -> the source this process last wrote there. A later fix to
+# the same function finds that text in the file, not the original, and that is
+# not a stale target: the change is persistence's own.
+_written: dict[tuple[str, str], str] = {}
+
+
+def _expected(file: Path, qualname: str, orig_source: str):
+    """The definitions a rewrite may replace: the captured original, or what
+    this process last persisted for the function. None (no check) when there
+    is no captured original to compare."""
+    if not orig_source:
+        return None
+    previous = _written.get((str(file), qualname))
+    return (orig_source, previous) if previous is not None else (orig_source,)
+
+
 def _changed_lines(before: str, after: str) -> int:
     diff = difflib.unified_diff(before.splitlines(), after.splitlines())
     return sum(1 for line in diff
@@ -166,10 +187,14 @@ def persist_heals(report, *, root=".", enabled: bool | None = None,
             continue
 
         marker = f"# ophis-heal {date.today().isoformat()}: healed {qualname}  (see .ophis/heals.jsonl)\n"
-        rw = preview_rewrite(file, qualname, record.new_source, marker=marker)
+        rw = preview_rewrite(file, qualname, record.new_source, marker=marker,
+                             expected_source=_expected(file, qualname, orig_src))
         if not rw.ok:
+            # Gate 5: stale source. The file's definition is no longer the one
+            # the fix was made against; the heal stays in memory.
             result.held.append(qualname)
-            _log(log_path, qualname, record, "failed", rw.error, exc_type, exc_msg)
+            _log(log_path, qualname, record, "held" if rw.stale else "failed",
+                 _STALE_REASON if rw.stale else rw.error, exc_type, exc_msg)
             continue
         try:
             rotate_backups(file)      # backup only once the rewrite is known valid
@@ -178,6 +203,7 @@ def persist_heals(report, *, root=".", enabled: bool | None = None,
             result.held.append(qualname)
             _log(log_path, qualname, record, "failed", str(e), exc_type, exc_msg)
             continue
+        _written[(str(file), qualname)] = record.new_source
         result.persisted.append(qualname)
         _log(log_path, qualname, record, "applied", "", exc_type, exc_msg, diff=rw.diff)
 
@@ -195,7 +221,8 @@ def persist_source_fix(filename, qualname: str, new_source: str, *, orig_source:
                        root=".", enabled: bool | None = None,
                        max_diff_lines: int = 40, log_path=None, mode: str = "apply") -> str:
     """Persist a single function rewrite to source, following the .brk model:
-    the same gates (flag on, file under root, blast-radius), the same `.brk`
+    the same gates (flag on, file under root, blast-radius, module-level
+    target, `orig_source` still matching the file), the same `.brk`
     backup-chain rotation, and the same `.ophis/heals.jsonl` log as
     `persist_heals`, but driven by an explicit (file, qualname, new_source)
     instead of a supervise report. Best-effort; returns the outcome status:
@@ -223,7 +250,11 @@ def persist_source_fix(filename, qualname: str, new_source: str, *, orig_source:
         return "held"
 
     marker = f"# ophis-heal {date.today().isoformat()}: healed {qualname}  (see .ophis/heals.jsonl)\n"
-    rw = preview_rewrite(file, qualname, new_source, marker=marker)
+    rw = preview_rewrite(file, qualname, new_source, marker=marker,
+                         expected_source=_expected(file, qualname, orig_source))
+    if rw.stale:
+        _log(log_path, qualname, rec, "held", _STALE_REASON, exc_type, exc_message)
+        return "held"
     if not rw.ok:
         _log(log_path, qualname, rec, "failed", rw.error, exc_type, exc_message)
         return "failed"
@@ -237,6 +268,7 @@ def persist_source_fix(filename, qualname: str, new_source: str, *, orig_source:
     except OSError as e:
         _log(log_path, qualname, rec, "failed", str(e), exc_type, exc_message)
         return "failed"
+    _written[(str(file), qualname)] = new_source
     _log(log_path, qualname, rec, "applied", "", exc_type, exc_message, diff=rw.diff)
     return "applied"
 

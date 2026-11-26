@@ -94,7 +94,10 @@ will see.
 The code the brain returns has one of two forms.  It is either a single
 expression, which is evaluated, or a sequence of statements that binds the
 final value to the name ``result``.  A statement block that does not bind
-``result`` is rejected.  Statements may include ``def`` and ``class``.
+``result`` is rejected.  The block itself must make the binding: a variable
+named ``result`` in the frame or among the premises can be read, as in
+``result = result + 1``, but a block that leaves it as it was is rejected.
+Statements may include ``def`` and ``class``.
 
 The code is run with the globals and locals of the frame that holds the posit
 and the ``given`` premises, in a namespace that is a best-effort deep copy of
@@ -121,13 +124,33 @@ The *contract* is the annotation of an annotated assignment whose value is a
 posit expression, as in ``rate: float = posit "..."``.  (See :ref:`posit` for
 the exact rule.)  The value is accepted if:
 
-* the contract is a type, and the value is an instance of it;
+* the contract is a type, and the value is an instance of it.  As a special
+  case, ``float`` also accepts an :class:`int`, as a type checker does; the
+  value is not converted, so the program may receive ``1`` where it asked for
+  a float;
+* the contract is a union such as ``int | None`` or ``Optional[int]``, and the
+  value satisfies one of its members;
+* the contract is a :data:`typing.Literal`, and the value equals one of its
+  values and has the same type;
+* the contract is a subscripted ``list``, ``set``, ``frozenset``, ``tuple`` or
+  ``dict``, such as ``list[int]`` or ``dict[str, float]``, and the value is an
+  instance of the container whose every element (or key and value) satisfies
+  the argument.  An empty container is accepted.  ``tuple[int, str]`` fixes the
+  length; ``tuple[int, ...]`` does not.  The arguments may themselves be any
+  form in this list;
+* the contract is :data:`typing.Annotated`, and the value satisfies its first
+  argument; the metadata is ignored;
+* the contract is another subscripted generic, such as ``Iterator[int]``, and
+  the value is an instance of the unsubscripted class.  The arguments are not
+  checked;
 * the contract is a :class:`collections.abc.Callable` annotation such as
   ``Callable[[int], str]``, and the value is callable and could be called with
-  that many positional arguments;
+  that many positional arguments.  The argument and return types are not
+  checked;
 * the contract is any other callable, and calling it with the value returns a
   true value (a predicate); an exception from the predicate rejects the value;
-* the contract is anything else, which is ignored, such as a string.
+* the contract is anything else, which is ignored, such as a string,
+  :data:`typing.Any` or a type variable.
 
 The engine asks the brain up to *max_attempts* times, which is 3 by default.
 An attempt fails if the brain raises an exception or declines, or if its code
@@ -647,8 +670,11 @@ flag ``OPHIS_PERSIST`` (see :ref:`ophis-runtime`).
 
 .. function:: persist_source_fix(filename, qualname, new_source, *, orig_source, exc_type="", exc_message="", module="?", root=".", enabled=None, max_diff_lines=40, log_path=None, mode="apply")
 
-   Replace one module-level function in *filename* by *new_source*.  Return a
-   string that says what happened:
+   Replace one module-level function in *filename* by *new_source*.
+   *orig_source* is the source of the function as it was when the fix was
+   made; it is compared with the definition now in the file, ignoring
+   indentation and surrounding blank lines.  Return a string that says what
+   happened:
 
    ``"off"``
       Persistence is not enabled.
@@ -660,11 +686,18 @@ flag ``OPHIS_PERSIST`` (see :ref:`ophis-runtime`).
       never rewritten, even if *root* contains it.
 
    ``"held"``
-      The change touches more than *max_diff_lines* lines.  The fix is logged
-      but not written.
+      The change touches more than *max_diff_lines* lines, or the function in
+      the file no longer matches *orig_source* because the file was edited
+      after the fix was made.  (A fix that this process itself wrote earlier
+      for the same function does not count as such an edit, so a second fix
+      replaces the first.)  The fix is logged but not written, and with
+      ``mode="propose"`` it is not proposed.
 
    ``"failed"``
-      The rewrite could not be made or the result does not parse.
+      The rewrite could not be made or the result does not parse.  This
+      includes a *qualname* that contains a dot: a method or a nested function
+      is refused, and a module-level function with the same last name is left
+      alone.
 
    ``"applied"``
       The file was rewritten.  Before it was written, the old file was copied
@@ -693,8 +726,8 @@ flag ``OPHIS_PERSIST`` (see :ref:`ophis-runtime`).
 .. class:: PersistResult
 
    A dataclass with the lists :attr:`!persisted` (qualified names that were
-   written), :attr:`!held` (not written because the change was too large or the
-   rewrite failed) and :attr:`!skipped` (not under the root, part of the
+   written), :attr:`!held` (not written because the change was too large, the
+   source had changed since the fix was made, or the rewrite failed) and :attr:`!skipped` (not under the root, part of the
    distribution or an installed package, or with no source file).
 
 A person reviews the result with the command :program:`python -m

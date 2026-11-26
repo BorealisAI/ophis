@@ -1,4 +1,4 @@
-from ophis.heal.source_edit import restore, rewrite_function, rotate_backups
+from ophis.heal.source_edit import preview_rewrite, restore, rewrite_function, rotate_backups
 
 from test.test_ophis.support import OphisTestCase
 
@@ -54,6 +54,31 @@ class SourceEditTests(OphisTestCase):
         result = rewrite_function(f, "foo", "def foo():\n    pass\n", marker="")
         self.assertFalse(result.ok)
         self.assertIn("foo", result.error)
+
+    def test_rewrite_of_a_method_is_refused_not_redirected_to_a_same_named_function(self):
+        f = self.tmp_path / "m.py"
+        original = "def f():\n    return 'top-level'\n\nclass C:\n    def f(self):\n        return 'method'\n"
+        f.write_text(original)
+        result = rewrite_function(f, "C.f", "def f(self):\n    return 'replacement'\n", marker="")
+        self.assertFalse(result.ok)
+        self.assertIn("C.f", result.error)
+        self.assertEqual(f.read_text(), original)
+
+    def test_rewrite_is_refused_as_stale_when_the_target_no_longer_matches_expected_source(self):
+        f = self.tmp_path / "m.py"
+        f.write_text("def foo(x):\n    return 'human-edit'\n")
+        result = preview_rewrite(f, "foo", "def foo(x):\n    return 'model-edit'\n",
+                                 expected_source="def foo(x):\n    return 'old-version'\n")
+        self.assertFalse(result.ok)
+        self.assertTrue(result.stale)
+
+    def test_rewrite_with_matching_expected_source_proceeds_despite_edits_elsewhere(self):
+        f = self.tmp_path / "m.py"
+        f.write_text("NEW_CONSTANT = 1\n\n@deco\ndef foo(x):\n    return x\n")
+        result = preview_rewrite(f, "foo", "def foo(x):\n    return x + 1\n",
+                                 expected_source="@deco\ndef foo(x):\n    return x\n")
+        self.assertTrue(result.ok)
+        self.assertFalse(result.stale)
 
     def test_restore_brings_back_the_brk_backup(self):
         f = self.tmp_path / "m.py"

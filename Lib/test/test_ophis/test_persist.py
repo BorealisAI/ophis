@@ -157,6 +157,72 @@ class PersistTests(OphisTestCase):
         self.assertIn("+    return x + 1", entry["diff"])
 
 
+    def test_persist_source_fix_holds_when_the_source_changed_since_capture(self):
+        f = self.tmp_path / "buggy.py"
+        human = "def price(x):\n    return x * 0.2  # human edit\n"
+        f.write_text(human)
+        status = persist_source_fix(str(f), "price", _FIX, orig_source=_ORIGINAL_FN,
+                                    root=self.tmp_path, enabled=True)
+        self.assertEqual(status, "held")
+        self.assertEqual(f.read_text(), human)
+        self.assertFalse((self.tmp_path / "buggy.py.brk").exists())
+        entry = json.loads((self.tmp_path / ".ophis" / "heals.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(entry["status"], "held")
+        self.assertIn("changed since", entry["reason"])
+
+    def test_persist_source_fix_does_not_propose_against_changed_source(self):
+        f = self.tmp_path / "buggy.py"
+        human = "def price(x):\n    return x * 0.2  # human edit\n"
+        f.write_text(human)
+        status = persist_source_fix(str(f), "price", _FIX, orig_source=_ORIGINAL_FN,
+                                    root=self.tmp_path, enabled=True, mode="propose")
+        self.assertEqual(status, "held")
+
+    def test_persist_heals_holds_when_the_source_changed_since_capture(self):
+        f = self.tmp_path / "buggy.py"
+        human = "def price(x):\n    return x * 0.2  # human edit\n"
+        f.write_text(human)
+        result = persist_heals(_report(f), root=self.tmp_path, enabled=True)
+        self.assertEqual(result.held, ["price"])
+        self.assertEqual(result.persisted, [])
+        self.assertEqual(f.read_text(), human)
+        self.assertFalse((self.tmp_path / "buggy.py.brk").exists())
+
+    def test_persist_source_fix_refuses_a_method_and_leaves_a_same_named_function_alone(self):
+        f = self.tmp_path / "buggy.py"
+        original = "def f():\n    return 'top-level'\n\nclass C:\n    def f(self):\n        return 'method'\n"
+        f.write_text(original)
+        status = persist_source_fix(str(f), "C.f", "def f(self):\n    return 'replacement'\n",
+                                    orig_source="    def f(self):\n        return 'method'\n",
+                                    root=self.tmp_path, enabled=True)
+        self.assertEqual(status, "failed")
+        self.assertEqual(f.read_text(), original)
+        self.assertFalse((self.tmp_path / "buggy.py.brk").exists())
+
+
+    def test_a_second_fix_to_a_function_this_process_already_persisted_is_applied(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        self.assertEqual(persist_source_fix(str(f), "price", _FIX, orig_source=_ORIGINAL_FN,
+                                            root=self.tmp_path, enabled=True), "applied")
+        second = "def price(x):\n    rate = 0.2\n    return x * rate\n"
+        self.assertEqual(persist_source_fix(str(f), "price", second, orig_source=_ORIGINAL_FN,
+                                            root=self.tmp_path, enabled=True), "applied")
+        self.assertIn("rate = 0.2", f.read_text())
+
+    def test_a_human_edit_after_our_own_persist_is_still_held(self):
+        f = self.tmp_path / "buggy.py"
+        f.write_text(_ORIGINAL_FN)
+        persist_source_fix(str(f), "price", _FIX, orig_source=_ORIGINAL_FN,
+                           root=self.tmp_path, enabled=True)
+        human = "def price(x):\n    return x * 0.3  # human edit\n"
+        f.write_text(human)
+        second = "def price(x):\n    rate = 0.2\n    return x * rate\n"
+        self.assertEqual(persist_source_fix(str(f), "price", second, orig_source=_ORIGINAL_FN,
+                                            root=self.tmp_path, enabled=True), "held")
+        self.assertEqual(f.read_text(), human)
+
+
 class DistributionGuardTests(OphisTestCase):
     """The standard library and installed packages are never rewritten, even
     when `root` contains them."""

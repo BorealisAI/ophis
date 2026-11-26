@@ -5,12 +5,19 @@ module-level function in place, and restore a backup. The rotation keeps
 `<file>.brk` as the state just before the newest fix, `<file>.brk.1` as the one
 before that, and so on. `rewrite_function` re-parses the whole file after the
 edit and refuses to write a result that does not parse.
+
+Only a module-level function is ever a target. A dotted qualname (a method, a
+nested function) is refused rather than matched by its last component, which
+could name an unrelated module-level function. A caller that knows what the
+function looked like when the fix was made passes `expected_source`; the
+rewrite is then refused as stale if the file's definition has changed since.
 """
 from __future__ import annotations
 
 import ast
 import difflib
 import shutil
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +51,7 @@ class RewriteResult:
     diff: str = ""
     error: str = ""
     new_text: str = ""
+    stale: bool = False   # refused because the target no longer matches expected_source
 
 
 def _find_module_level_def(tree: ast.Module, funcname: str):
@@ -53,12 +61,27 @@ def _find_module_level_def(tree: ast.Module, funcname: str):
     return None
 
 
-def preview_rewrite(path, qualname: str, new_source: str, marker: str = "") -> RewriteResult:
+def _same_source(a: str, b: str) -> bool:
+    """Compare two definitions ignoring indentation depth and surrounding
+    blank lines, so `inspect.getsource` output matches the file's own text."""
+    return textwrap.dedent(a).strip() == textwrap.dedent(b).strip()
+
+
+def preview_rewrite(path, qualname: str, new_source: str, marker: str = "",
+                    expected_source: str | tuple[str, ...] | None = None) -> RewriteResult:
     """Compute and validate the rewrite without writing. Sets `new_text` and
     `diff` on success. Used by the persister so a backup is only made once a
-    rewrite is known to be valid."""
+    rewrite is known to be valid.
+
+    With `expected_source` (one source text, or a tuple of acceptable ones),
+    the definition currently in the file (decorators included) must still
+    match; otherwise the result is not ok and `stale`
+    is set, so an edit made since the fix was computed is never overwritten."""
     p = Path(path)
-    funcname = qualname.split(".")[-1]
+    if "." in qualname:
+        return RewriteResult(False, error=f"{qualname!r} is not a module-level function; "
+                                          "only module-level functions can be rewritten")
+    funcname = qualname
     original = p.read_text()
     lines = original.splitlines(keepends=True)
     try:
@@ -74,6 +97,13 @@ def preview_rewrite(path, qualname: str, new_source: str, marker: str = "") -> R
     if node.decorator_list:
         start = min(d.lineno for d in node.decorator_list)
     end = node.end_lineno  # 1-indexed inclusive
+
+    if isinstance(expected_source, str):
+        expected_source = (expected_source,)
+    current = "".join(lines[start - 1:end])
+    if expected_source and not any(_same_source(current, e) for e in expected_source):
+        return RewriteResult(False, stale=True,
+                             error=f"{funcname!r} in {p.name} changed since the fix was computed")
 
     block = marker + new_source
     if not block.endswith("\n"):

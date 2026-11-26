@@ -246,6 +246,37 @@ class ToolsTests(OphisTestCase):
         self.assertIn("RATES.get(region, 0.5)", src_file.read_text())
         sess.finish("continue"); t.join(5)
 
+    def test_persist_twice_in_one_session_applies_the_second_fix_over_the_first(self):
+        # Same tmp-root setup as test_persist_writes_through_the_heal_path.
+        root = self.tmp_path / "proj"
+        (root / "pkg").mkdir(parents=True)
+        (root / "pkg" / "__init__.py").write_text("")
+        src_file = root / "pkg" / "mod.py"
+        shutil.copy(Path(target.__file__), src_file)
+        self.chdir(root)
+        self.syspath_prepend(str(root))
+        self.delitem(sys.modules, "pkg.mod", raising=False)
+        self.delitem(sys.modules, "pkg", raising=False)
+        mod = importlib.import_module("pkg.mod")
+        box, ready = {}, threading.Event()
+
+        def run():
+            sess = S.open_session("breakpoint", S.frames_from(S.current_frame()))
+            ready.set()
+            box["outcome"] = sess.wait()
+
+        t = threading.Thread(target=run, daemon=True); t.start(); self.assertTrue(ready.wait(5))
+        sess = S.current()
+        r = sess.persist("pkg.mod.rate_for", NEW_RATE_FOR)
+        self.assertEqual(r["status"], "applied", msg=r)
+        second_body = "def rate_for(region):\n    return RATES.get(region, 0.5)\n"
+        r = sess.persist("pkg.mod.rate_for", second_body)
+        self.assertEqual(r["status"], "applied", msg=r)
+        text = src_file.read_text()
+        self.assertIn("RATES.get(region, 0.5)", text)
+        self.assertNotIn("RATES.get(region, 0.0)", text)
+        sess.finish("continue"); t.join(5)
+
     def test_persist_of_a_function_swapped_outside_the_session_is_an_explicit_skip(self):
         # Same tmp-root setup as test_persist_writes_through_the_heal_path.
         root = self.tmp_path / "proj"
