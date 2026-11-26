@@ -19,6 +19,27 @@ import ophis
 from test.test_ophis.support import OphisTestCase
 
 
+def _address():
+    """The (owner, repository) the tree names: the placeholders before
+    set-public-address.sh has run, the real ones after.  Read from the clone
+    line of site/install.md; test_one_public_address_everywhere checks that
+    every other file agrees."""
+    srcdir = sysconfig.get_config_var("srcdir")
+    if sysconfig.is_python_build() and srcdir:
+        text = (Path(srcdir) / "site" / "install.md").read_text(encoding="utf-8")
+        match = re.search(r"git clone [^\n]*? https://github\.com/"
+                          r"([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+) ", text)
+        if match:
+            return match.groups()
+    return "OWNER", "ophis"
+
+
+OWNER, REPO = _address()
+GIT = f"https://github.com/{OWNER}/{REPO}"
+PAGES = f"https://{OWNER}.github.io/{REPO}"
+EXAMPLE = f"https://github.com/{OWNER}/EXAMPLES"
+
+
 def fenced_blocks(text, language):
     """The bodies of the ```language fenced blocks of a Markdown text."""
     pattern = re.compile(r"^```" + re.escape(language) + r"[ \t]*\n(.*?)^```",
@@ -291,10 +312,11 @@ class SiteTests(OphisTestCase):
                 seen += 1
                 with self.subTest(file=path.name, url=host + rest):
                     if host == "github.com":
-                        self.assertRegex(rest, r"^/OWNER/(ophis|EXAMPLES)(/|$|\.git$)")
+                        self.assertRegex(rest, "^/" + re.escape(OWNER) + "/(" + re.escape(REPO)
+                                         + r"|EXAMPLES)(/|$|\.git$)")
                     else:
-                        self.assertEqual(host, "OWNER.github.io")
-                        self.assertRegex(rest, r"^/ophis(/|$)")
+                        self.assertEqual(host, f"{OWNER}.github.io")
+                        self.assertRegex(rest, "^/" + re.escape(REPO) + "(/|$)")
         self.assertGreater(seen, 3)
 
     def test_bootstrap_is_valid_sh_and_pins_the_release_tag(self):
@@ -302,7 +324,7 @@ class SiteTests(OphisTestCase):
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("ophis-" + ophis.__version__, self.bootstrap)
-        self.assertIn("https://github.com/OWNER/ophis", self.bootstrap)
+        self.assertIn(GIT, self.bootstrap)
         self.assertIn("ophis-" + ophis.__version__, self.install_md)
 
     def test_index_links_resolve_to_files_in_site(self):
@@ -319,14 +341,17 @@ class SiteTests(OphisTestCase):
                     self.assertTrue((self.site / target).is_file(), link)
         self.assertGreaterEqual(relative, 2)   # style.css, install.md
         for link in ("install.md", "llms.txt", "style.css",
-                     "https://github.com/OWNER/EXAMPLES"):
+                     EXAMPLE):
             self.assertIn(link, self.page.links)
 
     def test_index_states_the_requirements(self):
-        for text in ("16 GB", "12 GB", "Apple", "20 to 40 minutes",
-                     "1.3 GB", "8.5 GB",
-                     "Install Ophis by following https://OWNER.github.io/ophis/install.md",
-                     "curl -fsSL https://OWNER.github.io/ophis/install.sh | sh"):
+        # The time and sizes are replaced by measured ones on publish day,
+        # so only their shape is fixed here.
+        self.assertRegex(self.index, r"\d+ to \d+ minutes")
+        self.assertRegex(self.index, r"\d+(\.\d+)? GB without the model")
+        for text in ("16 GB", "12 GB", "Apple",
+                     f"Install Ophis by following {PAGES}/install.md",
+                     f"curl -fsSL {PAGES}/install.sh | sh"):
             with self.subTest(text=text):
                 self.assertIn(text, self.index)
 
@@ -354,7 +379,7 @@ class SiteTests(OphisTestCase):
         self.assertRegex(text, r"(?m)^> ")
         links = re.findall(r"\]\(([^)]+)\)", text)
         self.assertTrue(links)
-        self.assertEqual(links[0], "https://OWNER.github.io/ophis/install.md")
+        self.assertEqual(links[0], f"{PAGES}/install.md")
 
 
 @unittest.skipUnless(sysconfig.is_python_build(),
@@ -409,7 +434,7 @@ class BootstrapTests(OphisTestCase):
         self.assertEqual(log.read_text().split(),
                          ["clone", "--depth", "1", "--branch",
                           "ophis-" + ophis.__version__,
-                          "https://github.com/OWNER/ophis", str(src)])
+                          GIT, str(src)])
         self.assertIn("installer ran with: --no-model", out.stdout)
 
     def test_uses_ophis_home(self):
@@ -462,7 +487,7 @@ class BootstrapTests(OphisTestCase):
         self.assertEqual(out.returncode, 10)
         self.assertRegex(out.stdout, r'(?m)^OPHIS-INSTALL FAILED stage=preflight '
                          r'reason=clone-failed fix="git clone --depth 1 --branch '
-                         r'ophis-[0-9.]+ https://github.com/OWNER/ophis [^"]+"$')
+                         r'ophis-[0-9.]+ ' + re.escape(GIT) + r' [^"]+"$')
 
     def test_refuses_a_prefix_with_characters_outside_the_safe_set(self):
         log = self.stub_git()
@@ -514,7 +539,28 @@ class PublishingTests(OphisTestCase):
                 shutil.copytree(source, target)
             else:
                 shutil.copy2(source, target)
+        self.restore_placeholders(root)
         return root
+
+    def restore_placeholders(self, root):
+        """After set-public-address.sh has run on the real tree, put the
+        placeholders back in the copy so the script has work to do."""
+        if (OWNER, REPO) == ("OWNER", "ophis"):
+            return
+        owner = re.escape(OWNER)
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            text = re.sub(rf"(github\.com/){owner}/", r"\1OWNER/", text)
+            text = re.sub(rf"{owner}(\.github\.io)", r"OWNER\1", text)
+            if REPO != "ophis":
+                end = r"(\.git|\.?[^A-Za-z0-9_.-]|\.?$)"
+                text = re.sub(rf"(OWNER/){re.escape(REPO)}{end}", r"\1ophis\2",
+                              text, flags=re.M)
+                text = re.sub(rf"(OWNER\.github\.io/){re.escape(REPO)}{end}",
+                              r"\1ophis\2", text, flags=re.M)
+            path.write_text(text, encoding="utf-8")
 
     def run_script(self, *args):
         return subprocess.run(["sh", str(self.script), *args],
@@ -560,7 +606,7 @@ class PublishingTests(OphisTestCase):
         self.assertIn("ophis-0.7.0", site)
 
     def test_set_public_address_is_idempotent(self):
-        for args in (("acme",), ("acme", "lab")):
+        for args in (("acme",), ("acme", "lab"), ("acme", "ophis.py")):
             with self.subTest(args=args):
                 root = self.copy_tree()
                 self.assertNotEqual(self.run_script("--root", str(root), *args).stdout, "")
@@ -589,12 +635,35 @@ class PublishingTests(OphisTestCase):
         self.run_script("--root", str(root), "acme")
         self.assertEqual(path.stat().st_mode, mode)
 
+    def test_one_public_address_everywhere(self):
+        """Before and after set-public-address.sh, every address names one
+        owner and one repository (and the examples repository, which keeps its name)."""
+        owners, repos, pages = set(), set(), set()
+        for name in self.COPIED:
+            source = self.fork / name
+            paths = [p for p in sorted(source.rglob("*")) if p.is_file()] \
+                if source.is_dir() else [source]
+            for path in paths:
+                text = path.read_text(encoding="utf-8")
+                for owner, repo in re.findall(
+                        r"github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)", text):
+                    owners.add(owner)
+                    if not repo.startswith("EXAMPLES"):
+                        repos.add(re.sub(r"\.git$", "", repo).rstrip("."))
+                for owner, repo in re.findall(
+                        r"https://([A-Za-z0-9-]+)\.github\.io/([A-Za-z0-9._-]+)", text):
+                    owners.add(owner)
+                    pages.add(repo.rstrip("."))
+        self.assertEqual(owners, {OWNER})
+        self.assertEqual(repos, {REPO})
+        self.assertEqual(pages, {REPO})
+
     # ------------------------------------------------ the reference page
 
     def test_using_doc_shows_the_same_install_command_as_install_md(self):
-        for text in ("curl -fsSL https://OWNER.github.io/ophis/install.sh | sh",
+        for text in (f"curl -fsSL {PAGES}/install.sh | sh",
                      "git clone --depth 1 --branch ophis-0.7.0 "
-                     "https://github.com/OWNER/ophis ~/.ophis/src",
+                     f"{GIT} ~/.ophis/src",
                      "~/.ophis/src/Tools/ophis/install.sh --preflight-only",
                      "uv venv --python ~/.ophis/bin/ophis",
                      "uv run --python ~/.ophis/bin/ophis app.py",

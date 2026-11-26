@@ -17,7 +17,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build tools
         run: brew install openssl@3 xz
       - name: Install

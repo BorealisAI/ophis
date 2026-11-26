@@ -124,10 +124,13 @@ Checking an installation
 
 The first prints ``Python 3.14.7 (Ophis 0.7.0)``.  The second checks the
 version, platform, memory, engine, GPU, model, workbench, ``PATH`` and
-settings, one line each, as ``ok``, ``warn`` or ``fail``, and ends with
-``ophis doctor: ok`` when nothing failed.  A ``warn`` is not a failure (the
-``path`` check warns until :file:`~/.ophis/bin` is on ``PATH``); each prints a
-``fix:``.  The command exits with 1 only when a check says ``fail``.  See
+settings, one line each, as ``ok``, ``warn`` or ``fail``.  It ends with
+``ophis doctor: ok`` when every check is ``ok``, or with ``ophis doctor: N
+warnings, no failures`` (``1 warning`` for one) when it found only warnings.  A
+``warn`` is not a failure: the ``path`` check warns until
+:file:`~/.ophis/bin` is on ``PATH``, so a fresh install normally ends this
+way.  Each warning prints a ``fix:``.  The exit status is 0 in both cases, and
+1 only when a check says ``fail``.  See
 :ref:`ophis-cli` for ``--json``, ``--verify`` and ``--run``.
 
 .. _ophis-remove:

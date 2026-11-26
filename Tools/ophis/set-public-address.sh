@@ -60,25 +60,33 @@ fi
 
 # Dots in OWNER are literal in the replacement text but must be escaped in a
 # pattern.  The repository name is replaced only when it ends there: a following
-# letter, digit, `_` or `-` (as in `ophis-x`) means it is another name.
+# letter, digit, `_` or `-` (as in `ophis-x`), or a dot and then one of
+# those (as in `ophis.py`), means it is another name; `.git` and a final dot
+# do end it.
 owner_re=$(printf '%s' "$owner" | sed 's/\./\\./g')
 rewrite() {
     sed -E -e "s#github\.com/OWNER/#github.com/$owner/#g" \
            -e "s#OWNER\.github\.io#$owner.github.io#g" \
-           ${repo:+-e "s#(github\.com/$owner_re/)ophis([^A-Za-z0-9_-]|\$)#\1$repo\2#g"} \
-           ${repo:+-e "s#($owner_re\.github\.io/)ophis([^A-Za-z0-9_-]|\$)#\1$repo\2#g"} \
+           ${repo:+-e "s#(github\.com/$owner_re/)ophis(\.git|\.?[^A-Za-z0-9_.-]|\.?\$)#\1$repo\2#g"} \
+           ${repo:+-e "s#($owner_re\.github\.io/)ophis(\.git|\.?[^A-Za-z0-9_.-]|\.?\$)#\1$repo\2#g"} \
            "$1"
 }
+
+# The work copy lives outside the tree and goes away on exit or interrupt.
+tmp=
+trap 'rm -f -- "$tmp"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 process() {
     file=$1
     [ -f "$file" ] && [ ! -L "$file" ] || return 0
-    tmp=$(mktemp "$file.XXXXXX")
+    tmp=$(mktemp "${TMPDIR:-/tmp}/set-public-address.XXXXXX")
     if rewrite "$file" >"$tmp" && ! cmp -s "$file" "$tmp"; then
         cat "$tmp" >"$file"          # keeps the file's mode and owner
         printf '%s\n' "${file#"$root"/}"
     fi
-    rm -f -- "$tmp"
 }
 
 for f in "$root"/site/* \
