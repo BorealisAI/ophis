@@ -28,8 +28,8 @@ class ExceptionEvent:
 
 @dataclass
 class ResumableFault:
-    """A failing name/attribute lookup caught live by the fork's resume hook
-    (Phase 2), before it becomes a NameError/AttributeError. `kind` is "attr"
+    """A failing name/attribute lookup caught live by the fork's resume hook,
+    before it becomes a NameError/AttributeError. `kind` is "attr"
     when `obj` is not None (a LOAD_ATTR miss) else "name" (LOAD_NAME/LOAD_GLOBAL)."""
 
     name: str

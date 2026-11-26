@@ -1,6 +1,6 @@
 """Versioned, reversible hot-swap of live functions. The ONLY mutation path.
 
-Phase-1 limitation: supports module-level functions and simple methods only.
+Limitation: supports module-level functions and simple methods only.
 Does not support closures or decorated wrappers (incompatible code objects).
 """
 from __future__ import annotations

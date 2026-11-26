@@ -92,7 +92,7 @@ class Session:
         self.failure = failure
         self.timeout = timeout
         self.outcome: tuple | None = None
-        self.patches: list = []          # PatchRecords applied by swap (Task 3)
+        self.patches: list = []          # PatchRecords applied by swap
         self.store = PatchStore()
 
     # -- parking -----------------------------------------------------------

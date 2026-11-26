@@ -1,4 +1,4 @@
-"""The `posit` / `given` soft keywords (Phase 2, Task V2).
+"""The `posit` / `given` soft keywords.
 
 The fork desugars the expression
 
@@ -11,7 +11,7 @@ builtin captures the caller's frame, reads the per-interpreter volition
 resolver registered via ``sys._ophis_set_volition_resolver(fn)`` (the
 sibling of ``sys._ophis_set_resume_hook``), and calls
 ``resolver(intent, context, frame, contract)``. The ophis side registers a
-bridge to the Task V1 engine (`ophis.substrate.volition.install`), so a
+bridge to the volition engine (`ophis.substrate.volition.install`), so a
 posit resolves through the same brain -> code gate -> contract gate ->
 provenance pipeline the V1 tests already pin down.
 

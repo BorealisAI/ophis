@@ -288,8 +288,7 @@ class VolitionEngineTests(OphisTestCase):
 
     # ---------------------------------------------------------------------------
     # `_eval_code` / `_validate_code` accepting a STATEMENT BLOCK bound to
-    # `result`, not just a single expression -- Task: programmatic posit prompt,
-    # Part B. The single-expression path (a bare literal, a lambda) must keep
+    # `result`, not just a single expression. The single-expression path (a bare literal, a lambda) must keep
     # working unchanged; these tests add the second code FORM alongside it.
     # ---------------------------------------------------------------------------
 
@@ -374,7 +373,7 @@ class VolitionEngineTests(OphisTestCase):
         self.assertEqual(nudge(hero).hp, 9)
 
     # ---------------------------------------------------------------------------
-    # Typed `Callable[[...], ...]` contracts -- Task: typed-signature contracts.
+    # Typed `Callable[[...], ...]` contracts.
     # A subscripted `typing.Callable[[ArgType], RetType]` (or its
     # `collections.abc.Callable[...]` twin) is neither a plain `type`
     # (isinstance fails) nor a clean predicate -- calling it as `contract(value)`
@@ -649,7 +648,7 @@ class VolitionEngineTests(OphisTestCase):
     # mapping but shares the actual objects, so `hero.hp -= 5` hit the real
     # `hero`. The fix runs candidate code against a DEEP COPY of the namespace
     # instead (see `_eval_code`'s docstring for the best-effort/per-key-fallback
-    # shape) -- Task: resolution isolation.
+    # shape).
     # ---------------------------------------------------------------------------
 
     def test_mutating_candidate_does_not_touch_the_live_object(self):

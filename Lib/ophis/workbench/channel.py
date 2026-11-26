@@ -87,7 +87,7 @@ def default_socket_path(directory: str) -> str:
     temporary directory named by a hash of the project directory:
     <tempdir>/ophis-<uid>/<first 16 hex of sha256(directory)>.sock, or, when even
     that is too long (a long TMPDIR), /tmp/ophis-<uid>/<same>.sock. The tool
-    (scripts/workbench_mcp.py in the examples repository) computes it the same way;
+    (`workbench_mcp.py` in the examples repository) computes it the same way;
     keep the two identical."""
     directory = os.path.abspath(directory)
     path = os.path.join(directory, DEFAULT_SOCKET)

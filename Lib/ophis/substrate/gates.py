@@ -7,7 +7,7 @@ This provides two guarantees:
 
 This design does NOT contain arbitrary definition-time side effects on shared mutable
 objects in the module globals (e.g., module.list.append(...) would affect the live
-module.list). That scope limitation is intentional for phase 1; deeper isolation
+module.list). That scope limitation is intentional; deeper isolation
 (subprocess sandboxing) is the responsibility of higher-level systems (supervisor's
 watch gate, sacrificial-apps-only rule, etc.).
 """

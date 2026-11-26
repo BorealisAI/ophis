@@ -10,8 +10,7 @@ run; nothing here may abort the interpreter's startup.
 
 Smart errors install the excepthook (uncaught errors only). Live healing
 installs a process-wide model-backed resolve handler that heals only a failure
-that would otherwise go uncaught (see docs/findings/live-healing-global.md in
-the examples repository). The workbench installs its breakpoint hook and failure
+that would otherwise go uncaught. The workbench installs its breakpoint hook and failure
 handler; nothing listens until the process parks.
 """
 import sys

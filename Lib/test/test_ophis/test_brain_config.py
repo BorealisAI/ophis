@@ -1,4 +1,4 @@
-"""`breakpoint()`-style brain configuration for `posit` (Task: brain-config).
+"""`breakpoint()`-style brain configuration for `posit`.
 
 Mirrors Python's own `breakpoint()` / `sys.breakpointhook` / `PYTHONBREAKPOINT`
 machinery, adapted to Ophis's `OPHIS_BRAIN` env var and `module:callable`

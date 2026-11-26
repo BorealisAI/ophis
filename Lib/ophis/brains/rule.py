@@ -62,7 +62,7 @@ class RuleBrain:
         # a missing name/attribute -- unlike patch proposals, there's no
         # syntactic transform that produces a correct answer here. Decline
         # always: this makes RuleBrain a true "does nothing useful" control
-        # for resume experiments, mirroring its role in Phase 1.
+        # for resume experiments, mirroring its role in re-run healing.
         return None
 
     def decide(self, point: VolitionPoint) -> str | None:

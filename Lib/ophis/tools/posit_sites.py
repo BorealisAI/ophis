@@ -1,6 +1,5 @@
-"""Static enumeration of every `posit` site in a module -- the RQ4
-"statically enumerable" proof (see the design notes,
-"Why internal beats a library -- and how we prove it (RQ4)").
+"""Static enumeration of every `posit` site in a module: the proof that
+posit sites are statically enumerable, which calls into a library are not.
 
 The fork's grammar desugars `posit "<intent>" [given <premises>]` at PARSE
 time (not runtime) into a fixed-shape `ast.Call`:
@@ -23,7 +22,7 @@ for. `tests/test_posit_sealed.py` contrasts the two directly: it enumerates
 a fixture with a decoy library-style call and shows the decoy is invisible
 to a name-based static search while every posit is always found.
 
-Must run UNDER THE OPHIS FORK. On stock CPython `posit` is a SyntaxError
+Must run under the Ophis distribution. On stock CPython `posit` is a SyntaxError
 (there is no desugar to produce), so parsing a posit-containing module at
 all -- let alone enumerating its posit sites -- requires the fork's
 `ast.parse`.

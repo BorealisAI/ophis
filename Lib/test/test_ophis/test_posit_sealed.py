@@ -1,7 +1,7 @@
-"""Task V3: static enumeration (`ophis/tools/posit_sites.py`) and sealed
+"""Static enumeration (`ophis/tools/posit_sites.py`) and sealed
 mode (`ophis/substrate/volition.py`'s `VolitionEngine(sealed=...)` /
 `OPHIS_SEALED`) -- the two internal-only powers (alongside V1/V2's frame
-capture) that make up RQ4's evidence that a language keyword beats a library
+capture) that make up the evidence that a language keyword beats a library
 call:
 
   1. **Statically enumerable.** Every `posit` desugars, at PARSE time, to the
@@ -96,7 +96,7 @@ class ScriptedBrain:
 # two scopes) plus a DECOY: a library-shaped "ask for a decision by intent"
 # call that is functionally similar but expressed as an ordinary callable
 # value -- aliased, then dispatched through a dict, so it presents no fixed
-# syntactic marker. This is the RQ4 contrast this task exists to demonstrate.
+# syntactic marker. This is the contrast these tests demonstrate.
 FIXTURE_MODULE = '''
 class Customer:
     tier = "gold"
@@ -134,7 +134,7 @@ class PositSealedTests(OphisTestCase):
             source = {FIXTURE_MODULE!r}
             sites = find_posit_sites_in_source(source)
 
-            # The RQ4 contrast, made concrete: a walker over the SAME parsed
+            # The contrast, made concrete: a walker over the SAME parsed
             # tree, but looking for what a library-based "ask" call would look
             # like (a call to a known name, or a known attribute) -- this is
             # what any static tool CAN do for a library API. It must miss the

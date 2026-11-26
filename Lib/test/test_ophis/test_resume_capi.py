@@ -1,6 +1,6 @@
-"""Hardened resolve-hook contract for the Ophis CPython fork (Phase 2, Task 2).
+"""Hardened resolve-hook contract for the Ophis CPython fork.
 
-Task 1 proved the spike-level hook (`sys._ophis_set_resolve_hook`) can repair
+Other tests show that the basic hook (`sys._ophis_set_resolve_hook`) can repair
 a failing LOAD_GLOBAL and that an unhooked fork is a faithful control. This
 file pins down the *hardened* contract:
 

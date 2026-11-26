@@ -1,7 +1,7 @@
 """Unit tests for ophis/introspect.py -- specifically `describe_contract`,
 which renders a posit's `contract` for the LLM prompt (see
 `ophis/brains/llm.py`'s `POSIT_SYSTEM`). Exercises the render side of
-Task: typed-signature contracts -- `_check_contract` (tested in
+typed-signature contracts -- `_check_contract` (tested in
 tests/test_volition_engine.py) is the GATE side of the same feature.
 """
 from __future__ import annotations

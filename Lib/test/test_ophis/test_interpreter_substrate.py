@@ -1,5 +1,4 @@
-"""The resumable substrate — bridges the fork's resume hook to the Brain
-(Phase 2, Task 4).
+"""The resumable substrate — bridges the fork's resume hook to the Brain.
 
 ophis.substrate.interpreter.ResumableSubstrate installs a Python-level hook
 via sys._ophis_set_resolve_hook that turns a failing name/attribute lookup
@@ -226,7 +225,7 @@ class SubstrateTests(OphisTestCase):
 
     @needs_hook_api
     def test_eval_code_restores_resume_hook_after_eval(self):
-        """Finding 2, focused guard check: volition._eval_code suspends whatever
+        """Focused guard check: volition._eval_code suspends whatever
         resume hook is installed for the duration of its eval() and restores it
         afterward -- whether the eval succeeds or fails the gate."""
         sentinel_calls = []
@@ -255,7 +254,7 @@ class SubstrateTests(OphisTestCase):
 
     @needs_hook_api
     def test_resume_hook_does_not_fire_inside_volition_gated_eval(self):
-        """Finding 2, composed-substrates regression: with a ResumableSubstrate
+        """Composed-substrates regression: with a ResumableSubstrate
         installed AND the volition engine resolving a posit whose synthesized
         code references an unknown name, the eval must gate-reject (VolitionError
         after bounded retries) rather than have the resume brain silently repair

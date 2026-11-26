@@ -1,4 +1,4 @@
-"""Faithful-control proof for the Ophis CPython fork (Phase 2, Task 1).
+"""Faithful-control proof for the Ophis CPython fork.
 
 The fork adds a repair-and-resolve hook to failing name/attribute lookups,
 wired through `sys._ophis_set_resolve_hook`. The hook

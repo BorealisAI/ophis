@@ -1,6 +1,6 @@
-"""Resolve-hook coverage of LOAD_NAME and LOAD_ATTR (Phase 2, Task 3).
+"""Resolve-hook coverage of LOAD_NAME and LOAD_ATTR.
 
-Task 2 hardened the hook contract at LOAD_GLOBAL. This file pins down the
+`test_resume_capi` pins the hook contract at LOAD_GLOBAL. This file pins down the
 *widened* surface:
 
   - LOAD_NAME (bare name miss in module scope and class-body scope) fires

@@ -29,7 +29,7 @@ Unlike a resume decline (safe default: let the original error raise), a
 asked for a value it has no other way to get. So failure here is loud:
 `VolitionError`, not a silent None.
 
-**Sealed mode** (Task V3, RQ4's "compiles out / sealable" proof, the
+**Sealed mode** (the "compiles out / sealable" property, the
 `assert`/`-O` precedent): `install(..., sealed=True)` (or `OPHIS_SEALED=1`
 in the environment) makes every posit refuse to call the brain at all --
 `SealedVolitionError` instead, unless a replay `ProvenanceLog` has a pinned
@@ -37,7 +37,7 @@ record for that exact site, in which case it still replays. See
 `SealedVolitionError`'s docstring for why gating this one engine seals every
 posit site without touching the fork.
 
-**"Ships with a brain" (Task: brain-config, the `breakpoint()` precedent):**
+**"Ships with a brain" (the `breakpoint()` precedent):**
 stock `breakpoint()` calls `sys.breakpointhook`, which by default imports
 `pdb` lazily and drops into it -- no setup required -- but is fully
 reconfigurable via `sys.breakpointhook` itself or the `PYTHONBREAKPOINT` env
@@ -155,7 +155,7 @@ SEALED_ENV_VAR = "OPHIS_SEALED"
 
 class SealedVolitionError(VolitionError):
     """Raised instead of calling the brain when the engine is SEALED (the
-    `assert`/`-O` precedent -- RQ4's "compiles out / sealable" proof): a
+    `assert`/`-O` precedent -- the "compiles out / sealable" property): a
     sealed build forbids all LIVE volition. Two ways to still resolve a
     posit under a seal: (a) pre-load a replay `ProvenanceLog` with a pinned
     transcript recorded by an earlier unsealed run -- a site with a matching
@@ -166,7 +166,7 @@ class SealedVolitionError(VolitionError):
     `__ophis_posit__` call or the direct `_resolve_volition` seam -- routes
     through this module's single installed `VolitionEngine`. Gating *that*
     one choke point seals every site without touching a single C file: the
-    keyword's only job is producing the Call node (Task V2), and the engine
+    keyword's only job is producing the Call node, and the engine
     is already the sole place all such calls arrive to be resolved. Combined
     with `ophis/tools/posit_sites.py` (which finds every one of those Call
     nodes statically), sealing here is exhaustively verifiable -- something
@@ -849,7 +849,7 @@ def _resolve_volition(
 
 
 # ---------------------------------------------------------------------------
-# breakpoint()-style brain configuration (OPHIS_BRAIN) -- Task: brain-config
+# breakpoint()-style brain configuration (OPHIS_BRAIN)
 #
 # The pieces below are what make `posit` "ship with a brain" (no setup
 # required under the fork) while staying fully configurable, modeled
