@@ -40,8 +40,12 @@ Check an installation, then remove it:
     ~/.ophis/bin/ophis-uninstall --yes
 
 `uninstall.sh` (installed as `~/.ophis/bin/ophis-uninstall`; `--help` lists its
-options) ends with `OPHIS-UNINSTALL OK prefix=<dir>` or `OPHIS-UNINSTALL
-REFUSED reason=<short>` (exit 2, nothing changed). The reference page is
+options) ends with one of `OPHIS-UNINSTALL OK prefix=<dir>`,
+`OPHIS-UNINSTALL DRY-RUN prefix=<dir>` (`--dry-run`, nothing changed),
+`OPHIS-UNINSTALL REFUSED reason=<short>` (exit 2, nothing changed) or
+`OPHIS-UNINSTALL FAILED reason=<short>` (exit 1, a step of the removal
+failed). It removes only the shell-file PATH line of the prefix it removes.
+The reference page is
 `Doc/using/ophis.rst`; the public page and the plain-text instructions for
 coding agents are in `site/`.
 

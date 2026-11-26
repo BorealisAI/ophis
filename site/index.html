@@ -141,8 +141,10 @@ export UV_PYTHON=~/.ophis/bin/ophis</code></pre>
     <h2 id="remove">Remove</h2>
     <pre tabindex="0"><code>~/.ophis/bin/ophis-uninstall --dry-run
 ~/.ophis/bin/ophis-uninstall --yes</code></pre>
-    <p>The first shows what will go; the second removes <code>~/.ophis</code>
-    and the <code>PATH</code> line the installer added, and nothing else.
+    <p>The first shows what will go and ends with
+    <code>OPHIS-UNINSTALL DRY-RUN</code>; the second removes
+    <code>~/.ophis</code> and the <code>PATH</code> line the installer added
+    for it, and nothing else, and ends with <code>OPHIS-UNINSTALL OK</code>.
     <code>--keep-model</code> keeps the model. <code>--purge</code> also removes
     a model kept outside <code>~/.ophis</code>, but only one with Ophis's own
     <code>.verified</code> record beside it. Environments made from Ophis stop

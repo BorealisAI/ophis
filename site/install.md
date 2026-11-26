@@ -286,11 +286,13 @@ See what would be removed, then remove it:
 ~/.ophis/bin/ophis-uninstall --yes
 ```
 
-Success ends with `OPHIS-UNINSTALL OK prefix=<dir>`. It removes `~/.ophis`
-(with the source checkout in `~/.ophis/src`) and the tagged PATH line from
-`~/.zshrc` (`--shell-file FILE` for another file), and nothing else.
-Without `--yes` it asks, and with no terminal to ask on it refuses
-(`reason=needs-yes`). Virtual environments made from Ophis stop working.
+Success ends with `OPHIS-UNINSTALL OK prefix=<dir>`; `--dry-run` ends with
+`OPHIS-UNINSTALL DRY-RUN prefix=<dir>` and changes nothing. It removes
+`~/.ophis` (with the source checkout in `~/.ophis/src`) and the PATH line the
+installer added for it to `~/.zshrc` (`--shell-file FILE` for another file),
+and nothing else: a tagged line for another install stays. Without `--yes` it
+asks, and with no terminal to ask on it refuses (`reason=needs-yes`). Virtual
+environments made from Ophis stop working.
 
 - `--keep-model`: move the model out first, to `~/.ophis-models-kept`.
 - `--purge`: also remove models kept outside `~/.ophis`, in `OPHIS_MODELS_DIR`
@@ -300,7 +302,12 @@ Without `--yes` it asks, and with no terminal to ask on it refuses
 - A model given with `--model FILE` loses its link; the file itself stays.
 
 A refusal prints `OPHIS-UNINSTALL REFUSED reason=<short>`, exits 2, and changes
-nothing. `reason=no-marker` means the directory is not an Ophis install.
+nothing. `reason=no-marker` means the directory is not an Ophis install. If a
+step fails once removal has begun (a file that cannot be moved or deleted, a
+shell file that cannot be rewritten), it ends with
+`OPHIS-UNINSTALL FAILED reason=<short>` and exits 1: `keep-model-failed`,
+`shell-file-failed`, `remove-failed` or `purge-failed`. Fix the permissions
+the lines above point at and run the same command again.
 
 ## Do not
 

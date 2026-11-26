@@ -153,11 +153,14 @@ See what would be removed, then remove it::
    ~/.ophis/bin/ophis-uninstall --yes
 
 This removes :file:`~/.ophis` (with the source checkout in
-:file:`~/.ophis/src`) and the tagged ``PATH`` line from :file:`~/.zshrc`
-(``--shell-file FILE`` names another file), and nothing else.  Without
-``--yes`` it asks, and with no terminal to ask on it refuses.  Success ends
-with ``OPHIS-UNINSTALL OK prefix=<dir>``.  A refusal ends with
+:file:`~/.ophis/src`) and the ``PATH`` line that the installer added for it to
+:file:`~/.zshrc` (``--shell-file FILE`` names another file), and nothing
+else.  Without ``--yes`` it asks, and with no terminal to ask on it refuses.
+Success ends with ``OPHIS-UNINSTALL OK prefix=<dir>``, and ``--dry-run`` with
+``OPHIS-UNINSTALL DRY-RUN prefix=<dir>``.  A refusal ends with
 ``OPHIS-UNINSTALL REFUSED reason=<short>``, exits with 2 and changes nothing.
+A step that fails once the removal has begun ends it with
+``OPHIS-UNINSTALL FAILED reason=<short>`` and exit status 1.
 Virtual environments made from the installation stop working.
 
 ``--keep-model`` first moves the model to :file:`~/.ophis-models-kept`.

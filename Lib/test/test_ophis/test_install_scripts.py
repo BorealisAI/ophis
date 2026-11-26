@@ -226,7 +226,9 @@ class UninstallScriptTests(ScriptTestCase):
             with self.subTest(option=option):
                 self.assertIn(option, out.stdout)
         self.assertIn("OPHIS-UNINSTALL OK prefix=<dir>", out.stdout)
+        self.assertIn("OPHIS-UNINSTALL DRY-RUN prefix=<dir>", out.stdout)
         self.assertIn("OPHIS-UNINSTALL REFUSED reason=<short>", out.stdout)
+        self.assertIn("OPHIS-UNINSTALL FAILED reason=<short>", out.stdout)
         self.assertTrue((prefix / "bin" / "ophis").exists())
         self.assertTrue((prefix / ".ophis-install").exists())
 
@@ -236,15 +238,21 @@ class UninstallScriptTests(ScriptTestCase):
         self.assertRefused(out, "needs-yes")
         self.assertTrue((prefix / "bin" / "ophis").exists())
 
+    def path_line(self, prefix):
+        return f'export PATH="{prefix}/bin:$PATH" {self.TAG}'
+
     def test_dry_run_lists_and_removes_nothing(self):
         prefix = self.make_install()
         shell = self.tmp_path / "rc"
-        shell.write_text(f'export PATH="x:$PATH" {self.TAG}\n')
+        shell.write_text(self.path_line(prefix) + "\n")
         out = self.uninstall("--prefix", str(prefix), "--dry-run",
                              "--shell-file", str(shell))
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertIn(os.path.realpath(prefix), out.stdout)
         self.assertIn(str(shell), out.stdout)
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL DRY-RUN prefix={os.path.realpath(prefix)}")
+        self.assertNotIn("OPHIS-UNINSTALL OK", out.stdout)
         self.assertTrue((prefix / "bin" / "ophis").exists())
         self.assertIn(self.TAG, shell.read_text())
 
@@ -333,7 +341,7 @@ class UninstallScriptTests(ScriptTestCase):
         shell.write_bytes(
             b"# my rc\n"
             b'export PATH="$HOME/.ophis/bin:$PATH"\n'
-            b'export PATH="/x/bin:$PATH" # added by ophis-install\n'
+            + self.path_line(prefix).encode() + b"\n"
             b"  indented  \t\n"
             b"# added by ophis-install is mentioned here but not at the end\n"
             b"last line without newline")
@@ -359,7 +367,7 @@ class UninstallScriptTests(ScriptTestCase):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertFalse(zshrc.exists())
         prefix = self.make_install()
-        zshrc.write_text(f"keep\nPATH=y {self.TAG}\n")
+        zshrc.write_text(f"keep\n{self.path_line(prefix)}\n")
         out = self.uninstall("--prefix", str(prefix), "--yes")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         self.assertEqual(zshrc.read_text(), "keep\n")
@@ -473,6 +481,122 @@ class UninstallScriptTests(ScriptTestCase):
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         kept = Path(os.path.realpath(prefix) + "-models-kept")
         self.assertEqual((kept / "real.gguf").read_text(), "real")
+
+    def test_removes_only_the_path_line_of_this_prefix(self):
+        prefix = self.make_install()
+        other = self.make_install("ophis2")
+        shell = self.tmp_path / "rc"
+        shell.write_text(f"{self.path_line(other)}\n{self.path_line(prefix)}\n")
+        out = self.uninstall("--prefix", str(prefix), "--yes",
+                             "--shell-file", str(shell))
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(shell.read_text(), self.path_line(other) + "\n")
+        self.assertTrue(other.exists())
+
+    def test_the_path_line_is_found_under_the_given_or_the_physical_spelling(self):
+        link = self.tmp_path / "linked"
+        link.symlink_to(self.tmp_path / "ophis")
+        for written in ("linked", "ophis"):
+            with self.subTest(given="linked", written=written):
+                self.make_install()
+                shell = self.tmp_path / "rc"
+                shell.write_text(f"keep\n{self.path_line(self.tmp_path / written)}\n")
+                out = self.uninstall("--prefix", str(link), "--yes",
+                                     "--shell-file", str(shell))
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertIn(f"from: {shell}", out.stdout)
+                self.assertEqual(shell.read_text(), "keep\n")
+
+    def test_a_relative_prefix_is_not_resolved_through_CDPATH(self):
+        decoy = self.tmp_path / "decoy"
+        self.make_install("decoy/ophis")
+        cwd = self.tmp_path / "cwd"
+        cwd.mkdir()
+        real = self.make_install("cwd/ophis")
+        out = self.uninstall("--prefix", "ophis", "--dry-run", cwd=cwd,
+                             env={"CDPATH": str(decoy)})
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL DRY-RUN prefix={os.path.realpath(real)}")
+
+    def test_accepts_prefix_equals_and_dash_h(self):
+        prefix = self.make_install()
+        out = self.uninstall(f"--prefix={prefix}", "--dry-run")
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL DRY-RUN prefix={os.path.realpath(prefix)}")
+        out = self.uninstall("-h")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("--keep-model", out.stdout)
+
+    def assertFailedLine(self, out, reason):
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL FAILED reason={reason}")
+
+    def read_only(self, directory):
+        directory.chmod(0o555)
+        self.addCleanup(directory.chmod, 0o755)
+
+    def test_a_shell_file_that_cannot_be_rewritten_ends_with_the_failed_line(self):
+        prefix = self.make_install()
+        rcdir = self.tmp_path / "rcdir"
+        rcdir.mkdir()
+        shell = rcdir / "rc"
+        shell.write_text(self.path_line(prefix) + "\n")
+        self.read_only(rcdir)
+        out = self.uninstall("--prefix", str(prefix), "--yes",
+                             "--shell-file", str(shell))
+        self.assertFailedLine(out, "shell-file-failed")
+        self.assertTrue(prefix.exists())
+
+    def test_a_prefix_that_cannot_be_removed_ends_with_the_failed_line(self):
+        prefix = self.make_install()
+        stuck = prefix / "python" / "stuck"
+        stuck.mkdir()
+        (stuck / "f").write_text("x")
+        self.read_only(stuck)
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertFailedLine(out, "remove-failed")
+
+    def test_a_model_that_cannot_be_moved_ends_with_the_failed_line(self):
+        prefix = self.make_install()
+        (self.models(prefix) / "real.gguf").write_text("real")
+        self.read_only(self.models(prefix))
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--keep-model")
+        self.assertFailedLine(out, "keep-model-failed")
+        self.assertTrue(prefix.exists())
+
+    def test_keep_model_refuses_when_the_kept_name_is_a_file(self):
+        prefix = self.make_install()
+        (self.models(prefix) / "real.gguf").write_text("real")
+        kept = Path(os.path.realpath(prefix) + "-models-kept")
+        kept.write_text("mine")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--keep-model")
+        self.assertRefused(out, "keep-conflict")
+        self.assertEqual(kept.read_text(), "mine")
+        self.assertTrue((self.models(prefix) / "real.gguf").exists())
+
+    def test_purge_skips_and_names_a_directory_called_gguf(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        (models / "x.gguf").mkdir()
+        (models / "x.gguf.verified").write_text("{}")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertRegex(out.stdout, r"x\.gguf \(not removed \(not a file\)\)")
+        self.assertTrue((models / "x.gguf").is_dir())
+        self.assertFalse((models / "m.gguf").exists())
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL OK prefix={os.path.realpath(prefix)}")
+
+    def test_a_purge_that_cannot_remove_ends_with_the_failed_line(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        self.read_only(models)
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertFailedLine(out, "purge-failed")
+        self.assertTrue((models / "m.gguf").exists())
 
     def test_reports_that_virtual_environments_made_from_it_will_stop_working(self):
         prefix = self.make_install()
@@ -850,6 +974,28 @@ chmod 755 "$last/bin/python"
     def test_help_documents_the_report_stage(self):
         out = self.run_script("install.sh", "--help")
         self.assertRegex(out.stdout, r"report.*60")
+
+    def test_install_then_uninstall_leaves_home_as_it_was(self):
+        home = self.tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        zshrc = home / ".zshrc"
+        zshrc.write_bytes(b"# mine\nalias ll='ls -l'\n")
+
+        def snapshot():
+            return {str(p.relative_to(home)): p.read_bytes() if p.is_file() else None
+                    for p in sorted(home.rglob("*"))}
+        before = snapshot()
+        self.full_run("--add-to-path")
+        self.assertIn(f"{self.prefix}/bin", zshrc.read_text())
+        out = subprocess.run(
+            ["sh", str(self.prefix / "bin" / "ophis-uninstall"), "--yes"],
+            capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(home)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL OK prefix={os.path.realpath(self.prefix)}")
+        self.assertFalse(self.prefix.exists())
+        self.assertEqual(snapshot(), before)
 
     # ------------------------------------------- resume command, signals
 

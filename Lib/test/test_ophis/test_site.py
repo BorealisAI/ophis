@@ -130,9 +130,7 @@ class SiteTests(OphisTestCase):
         """Every long option, keyed by the command that takes it."""
         exe = str(self.fork / "python.exe")
         install = self.help_flags("sh", str(self.tools / "install.sh"), "--help")
-        # uninstall.sh has no --help: what it accepts is its case arms.
-        uninstall_src = (self.tools / "uninstall.sh").read_text(encoding="utf-8")
-        uninstall = set(re.findall(r"(?m)^\s*(--[a-z][a-z-]*)\)", uninstall_src))
+        uninstall = self.help_flags("sh", str(self.tools / "uninstall.sh"), "--help")
         doctor = self.help_flags(exe, "-B", "-m", "ophis.doctor", "--help")
         setup = self.help_flags(exe, "-B", "-m", "ophis.setup", "--help")
         return {"install": install, "uninstall": uninstall,
@@ -251,6 +249,21 @@ class SiteTests(OphisTestCase):
         self.assertRegex(section(self.install_md, "What success looks like"),
                          "(?m)^" + pattern + "$")
         self.assertIn(f"version={ophis.__version__}", self.install_md)
+
+    def test_the_uninstallers_final_lines_are_documented(self):
+        out = subprocess.run(["sh", str(self.tools / "uninstall.sh"), "--help"],
+                             capture_output=True, text=True, timeout=60)
+        lines = set(re.findall(r"OPHIS-UNINSTALL [A-Z-]+ [a-z]+=<[a-z]+>", out.stdout))
+        self.assertEqual({l.split()[1] for l in lines},
+                         {"OK", "DRY-RUN", "REFUSED", "FAILED"})
+        uninstall = section(self.install_md, "Uninstall")
+        using = (self.fork / "Doc" / "using" / "ophis.rst").read_text(encoding="utf-8")
+        readme = (self.tools / "README.md").read_text(encoding="utf-8")
+        for line in sorted(lines):
+            with self.subTest(line=line):
+                self.assertIn(line, uninstall)
+                self.assertIn(line, using)
+                self.assertIn(line, readme)
 
     def test_doctor_sample_uses_the_doctors_check_names(self):
         doctor_src = (self.fork / "Lib" / "ophis" / "doctor.py").read_text(encoding="utf-8")
