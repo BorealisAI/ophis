@@ -17,7 +17,8 @@
 #   OPHIS-INSTALL OK prefix=<dir> version=0.7.0 model=<installed|skipped>
 #
 # Stages (exit code on failure): 1 preflight (10), 2 build (20), 3 install
-# (30), 4 model (40), 5 verify (50), 6 report.  A finished stage leaves a
+# (30), 4 model (40), 5 verify (50), 6 report (60: the shell file could not
+# be written).  A finished stage leaves a
 # stamp in PREFIX/.stamps, so running the same command again resumes where the
 # last run stopped.  Everything is also appended to PREFIX/install.log (opened
 # once preflight has passed).
@@ -62,6 +63,9 @@ Builds, installs and verifies Ophis under one directory.
   --preflight-only      check this machine, change nothing, exit
   --help                show this text
 
+Stages and exit codes on failure: preflight 10, build 20, install 30,
+model 40, verify 50, report 60 (the shell file could not be written).
+
 Rerunning the same command resumes after a failure.
 Failures end with: OPHIS-INSTALL FAILED stage=<name> reason=<short> fix="<command>"
 EOF
@@ -72,7 +76,7 @@ EOF
 LOG=
 say() {
     printf '%s\n' "$*"
-    if [ -n "$LOG" ]; then printf '%s\n' "$*" >>"$LOG"; fi
+    if [ -n "$LOG" ]; then printf '%s\n' "$*" >>"$LOG" 2>/dev/null || :; fi
 }
 
 # fail STAGE CODE REASON FIX: print the one failure line and exit.
@@ -86,7 +90,7 @@ stage_banner() { say "==> [$1/6] $2"; }
 # ------------------------------------------------------------- arguments
 
 PREFIX=${OPHIS_HOME:-}
-if [ -z "$PREFIX" ]; then PREFIX=${HOME:-}/.ophis; fi
+if [ -z "$PREFIX" ] && [ -n "${HOME:-}" ]; then PREFIX=$HOME/.ophis; fi
 PREFIX_GIVEN=0
 MODEL_FILE=
 NO_MODEL=0
@@ -149,9 +153,11 @@ problem() {
     say "  fix: $3"
 }
 
-has_space() {
+# True if $1 has a character outside A-Za-z0-9/._+@- (whitespace, quotes,
+# $, backticks ...): such a path would break the PATH line and fix="..." text.
+has_unsafe_char() {
     case $1 in
-        *[[:space:]]*) return 0 ;;
+        *[!A-Za-z0-9/._+@-]*) return 0 ;;
     esac
     return 1
 }
@@ -185,9 +191,9 @@ preflight() {
             /*) ;;
             *) PREFIX=$(strip_slashes "$PWD/$PREFIX") ;;
         esac
-        if has_space "$PREFIX"; then
+        if has_unsafe_char "$PREFIX"; then
             SAFE=0
-            problem unsafe-prefix "the install directory contains whitespace: $PREFIX" "sh $SELF --prefix \$HOME/.ophis"
+            problem unsafe-prefix "the install directory has a character outside A-Za-z0-9/._+@-: $PREFIX" "sh $SELF --prefix \$HOME/.ophis"
         elif [ "$PREFIX" = / ] || [ "$PREFIX" = "$(strip_slashes "${HOME:-/}")" ]; then
             SAFE=0
             problem unsafe-prefix "refusing to install into $PREFIX" "sh $SELF --prefix \$HOME/.ophis"
@@ -205,6 +211,15 @@ preflight() {
     fi
     if ! lib_prefix openssl@3 "${OPHIS_OPENSSL_PREFIX:-}" || ! lib_prefix xz "${OPHIS_XZ_PREFIX:-}"; then
         problem missing-tools "Homebrew openssl@3 and xz are not both installed" "brew install openssl@3 xz"
+    fi
+
+    if [ "$ADD_TO_PATH" = 1 ]; then
+        SHELL_TARGET=${SHELL_FILE:-${HOME:+$HOME/.zshrc}}
+        if [ -z "$SHELL_TARGET" ]; then
+            problem bad-arguments "--add-to-path needs --shell-file when HOME is empty" "sh $SELF --add-to-path --shell-file FILE"
+        elif has_unsafe_char "$SHELL_TARGET"; then
+            problem unsafe-shell-file "the shell file has a character outside A-Za-z0-9/._+@-: $SHELL_TARGET" "sh $SELF --add-to-path --shell-file \$HOME/.zshrc"
+        fi
     fi
 
     if [ -n "$MODEL_FILE" ]; then
@@ -286,7 +301,9 @@ write_marker() {
         printf 'state=%s\n' "$1"
     } >"$MARKER.tmp" && mv -f "$MARKER.tmp" "$MARKER"
 }
-if [ ! -f "$MARKER" ]; then write_marker installing; fi
+if [ ! -f "$MARKER" ]; then
+    write_marker installing || fail preflight 10 unwritable-prefix "mkdir -p $PREFIX"
+fi
 
 # run_logged DESCRIBE CMD ARGS...: run with stdin closed, output to terminal
 # and log; return the command's status.
@@ -302,7 +319,9 @@ run_logged() {
 }
 
 stamped() { [ -f "$STAMPS/$1" ]; }
-stamp() { : >"$STAMPS/$1"; }
+# stamp STAGE CODE: record that STAGE finished (printf, because a failed
+# redirection on the `:` special builtin would end the shell silently).
+stamp() { printf '' >"$STAMPS/$1" || fail "$1" "$2" stamp-failed "$RESUME"; }
 RESUME="sh $SELF --prefix $PREFIX"
 
 # ----------------------------------------------------------------- build
@@ -318,7 +337,7 @@ else
         say "The build failed; see $LOG. Rerunning the same command resumes."
         fail build 20 build-failed "$RESUME"
     fi
-    stamp build
+    stamp build 20
 fi
 
 # --------------------------------------------------------------- install
@@ -336,15 +355,16 @@ else
         say "make install did not produce $PREFIX/python/bin/python3.14"
         fail install 30 make-install-failed "$RESUME"
     fi
-    mkdir -p "$PREFIX/bin"
-    rm -f "$PREFIX/bin/ophis" "$PREFIX/bin/ophis-uninstall"
-    ln -s "$PREFIX/python/bin/python3.14" "$PREFIX/bin/ophis"
+    mkdir -p "$PREFIX/bin" \
+        && rm -f "$PREFIX/bin/ophis" "$PREFIX/bin/ophis-uninstall" \
+        && ln -s "$PREFIX/python/bin/python3.14" "$PREFIX/bin/ophis" \
+        || fail install 30 bin-setup-failed "$RESUME"
     if ! cp "$FORK_DIR/Tools/ophis/uninstall.sh" "$PREFIX/bin/ophis-uninstall" \
         || ! chmod 755 "$PREFIX/bin/ophis-uninstall"; then
         fail install 30 uninstaller-copy-failed "$RESUME"
     fi
-    write_marker complete
-    stamp install
+    write_marker complete || fail install 30 marker-write-failed "$RESUME"
+    stamp install 30
 fi
 
 OPHIS=$PREFIX/bin/ophis
@@ -370,7 +390,8 @@ else
         say "The model step failed; rerunning the same command resumes (a download continues where it stopped)."
         fail model 40 model-download-failed "$RESUME"
     fi
-    stamp model
+    rm -f "$STAMPS/verify"   # a new model must be run by verify
+    stamp model 40
     MODEL_STATE=installed
 fi
 
@@ -391,7 +412,8 @@ else
     if command -v uv >/dev/null 2>&1; then
         uvdir=$(mktemp -d "$PREFIX/.uvcheck.XXXXXX") \
             || fail verify 50 uv-check-failed "$OPHIS -m ophis.doctor"
-        if run_logged uv venv --python "$OPHIS" "$uvdir/venv" \
+        if run_logged env UV_CACHE_DIR="$uvdir/cache" UV_NO_CONFIG=1 \
+                uv venv --python "$OPHIS" "$uvdir/venv" \
             && run_logged "$uvdir/venv/bin/python" -c 'import ophis'; then
             rm -rf "$uvdir"
         else
@@ -399,7 +421,7 @@ else
             fail verify 50 uv-venv-failed "uv venv --python $OPHIS /tmp/ophis-venv"
         fi
     fi
-    stamp verify
+    stamp verify 50
 fi
 
 # ---------------------------------------------------------------- report
@@ -407,14 +429,16 @@ fi
 stage_banner 6 report
 PATH_LINE="export PATH=\"$PREFIX/bin:\$PATH\" $TAG"
 if [ "$ADD_TO_PATH" = 1 ]; then
-    target=${SHELL_FILE:-${HOME:-}/.zshrc}
-    if [ -f "$target" ] && grep -q -F -e "$TAG" "$target"; then
+    target=$SHELL_TARGET
+    if [ -f "$target" ] && grep -q -x -F -e "$PATH_LINE" "$target"; then
         say "PATH line already in $target"
     else
-        if [ -s "$target" ] && [ -n "$(tail -c 1 "$target")" ]; then
-            printf '\n' >>"$target"
-        fi
-        if printf '%s\n' "$PATH_LINE" >>"$target"; then
+        if {
+            if [ -s "$target" ] && [ -n "$(tail -c 1 "$target")" ]; then
+                printf '\n'
+            fi
+            printf '%s\n' "$PATH_LINE"
+        } >>"$target"; then
             say "added to $target: $PATH_LINE"
         else
             fail report 60 shell-file-unwritable "touch $target"

@@ -678,9 +678,12 @@ echo Darwin
     def test_a_later_run_with_force_model_does_the_skipped_model(self):
         low = self.machine(mem=8 * 2**30)
         self.full_run(machine=low)
+        self.assertNotIn("-m ophis.doctor --run", self.python_calls())
         out = self.full_run("--force-model", machine=low)
         self.assertIn("model=installed", self.last_line(out))
         self.assertIn("==> [3/6] install: already done", out.stdout)
+        self.assertNotIn("verify: already done", out.stdout)
+        self.assertIn("-m ophis.doctor --run", self.python_calls())
 
     def test_model_file_is_passed_to_setup_as_from_and_link(self):
         gguf = self.tmp_path / "m.gguf"
@@ -729,6 +732,96 @@ echo Darwin
     def test_an_unknown_option_ends_with_the_failure_line(self):
         out = self.install("--bogus")
         self.assertFailed(out, "preflight", 10, "bad-arguments")
+
+
+    def test_a_stamp_that_cannot_be_written_ends_with_the_failure_line(self):
+        stamps = self.prefix / ".stamps"
+        self.build_cmd.write_text(f"""#!/bin/sh
+chmod 555 {stamps}
+exit 0
+""")
+        self.addCleanup(lambda: stamps.chmod(0o755))
+        out = self.install()
+        self.assertFailed(out, "build", 20, "stamp-failed")
+
+    def test_a_shell_file_that_cannot_be_written_is_the_report_stage(self):
+        shell = self.tmp_path / "no-such-dir" / "rc"
+        out = self.install("--add-to-path", "--shell-file", str(shell))
+        self.assertFailed(out, "report", 60, "shell-file-unwritable")
+
+    def test_a_failing_log_append_does_not_hide_the_failure_line(self):
+        # the log is a directory, so appending to it fails
+        self.prefix.mkdir()
+        (self.prefix / ".ophis-install").write_text("state=installing\n")
+        (self.prefix / "install.log").mkdir()
+        self.build_flag.write_text("")
+        out = self.install("--no-model")
+        self.assertFailed(out, "build", 20, "build-failed")
+
+    def test_prefixes_with_shell_metacharacters_are_refused(self):
+        for bad in (str(self.tmp_path / "a$(id)"), str(self.tmp_path / 'a"b'),
+                    str(self.tmp_path / "a`id`b"), str(self.tmp_path / "a;b")):
+            with self.subTest(prefix=bad):
+                out = self.install("--prefix", bad, prefix=False)
+                self.assertFailed(out, "preflight", 10, "unsafe-prefix")
+                self.assertFalse(Path(bad).exists())
+
+    def test_a_shell_file_with_metacharacters_is_refused(self):
+        for bad in ('a"b', "a$(id)", "a`b`"):
+            with self.subTest(shell_file=bad):
+                out = self.install("--add-to-path", "--shell-file",
+                                   str(self.tmp_path / bad))
+                self.assertFailed(out, "preflight", 10, "unsafe-shell-file")
+                self.assertFalse(self.prefix.exists())
+
+    def test_the_uv_check_keeps_its_cache_and_config_inside_the_temp_dir(self):
+        record = self.tmp_path / "uv-env"
+        uv = self.fake_bin("uv", f"""#!/bin/sh
+env > {record}
+for last; do :; done
+mkdir -p "$last/bin"
+printf '#!/bin/sh\\nexit 0\\n' > "$last/bin/python"
+chmod 755 "$last/bin/python"
+""")
+        self.full_run(machine=[*self.machine(), uv])
+        env = dict(l.split("=", 1) for l in record.read_text().splitlines()
+                   if "=" in l)
+        self.assertEqual(env["UV_NO_CONFIG"], "1")
+        cache = Path(env["UV_CACHE_DIR"])
+        self.assertEqual(cache.parent.parent, self.prefix)
+        self.assertFalse(cache.parent.exists())      # removed afterwards
+
+    def test_an_empty_home_without_a_prefix_is_refused(self):
+        for env in ({"HOME": ""}, {"HOME": "", "OPHIS_HOME": ""}):
+            with self.subTest(env=env):
+                out = self.install("--preflight-only", prefix=False, env=env)
+                self.assertFailed(out, "preflight", 10, "unsafe-prefix")
+
+    def test_an_empty_home_is_fine_with_an_explicit_prefix(self):
+        out = self.install("--preflight-only", env={"HOME": ""})
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_add_to_path_needs_a_shell_file_or_a_home(self):
+        out = self.install("--preflight-only", "--add-to-path", env={"HOME": ""})
+        self.assertFailed(out, "preflight", 10, "bad-arguments")
+        out = self.install("--preflight-only", "--add-to-path", "--shell-file",
+                           str(self.tmp_path / "rc"), env={"HOME": ""})
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_a_second_install_elsewhere_appends_its_own_path_line(self):
+        shell = self.tmp_path / "rc"
+        self.full_run("--add-to-path", "--shell-file", str(shell))
+        other = self.tmp_path / "ophis2"
+        out = self.install("--prefix", str(other), "--add-to-path",
+                           "--shell-file", str(shell), prefix=False)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        lines = shell.read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn(str(other), lines[1])
+
+    def test_help_documents_the_report_stage(self):
+        out = self.run_script("install.sh", "--help")
+        self.assertRegex(out.stdout, r"report.*60")
 
 
 if __name__ == "__main__":
