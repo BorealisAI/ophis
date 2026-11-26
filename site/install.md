@@ -1,0 +1,288 @@
+# Install Ophis
+
+Ophis 0.7.0 is a fork of CPython 3.14.7 whose runtime contains a small
+language model. It adds a `posit "<intent>" given <context>` expression and a
+hook that lets the model resolve a failing operation in place. It is research
+code: use it in a lab, never in a real application. The model can be wrong.
+
+This file is written to be followed by a coding agent, top to bottom, without
+improvising. Every command here exists as shown. Run each one and check its
+result before going on.
+
+The result is one directory, `~/.ophis`, and one command, `~/.ophis/bin/ophis`.
+The install never uses `sudo`, never prompts, and writes nothing outside
+`~/.ophis` unless you pass `--add-to-path`. It does not replace or shadow
+`python3`: `~/.ophis/bin` holds only `ophis` and `ophis-uninstall`.
+
+## Requirements
+
+Run these and compare with the expected result.
+
+```sh
+uname -sm                         # expect: Darwin arm64
+sysctl -n hw.memsize              # expect 17179869184 (16 GB) or more, for the model
+df -g ~ | tail -1                 # 4th column: GB free; need 12, or 3 with --no-model
+xcode-select -p                   # expect a path; if it fails: xcode-select --install
+git --version                     # expect a version; it comes with the tools above
+brew list --versions openssl@3 xz # expect two lines; if not: brew install openssl@3 xz
+```
+
+- macOS on Apple silicon only. Nothing else has been tested, and the installer
+  refuses anything else.
+- 16 GB of memory for the model. With less, the install still succeeds but
+  skips the model (`model=skipped`); `--force-model` fetches it anyway.
+- 12 GB of free disk, or 3 GB with `--no-model`.
+- Network access, to clone the source, fetch the model engine (llama.cpp) and
+  download the model (7.1 GB). Nothing uses the network after the install.
+- The install path may contain only the characters `A-Za-z0-9/._+@-`. A path
+  with a space, a quote or a `$` is refused (`reason=unsafe-prefix`). The same
+  rule applies to the shell file given to `--add-to-path`
+  (`reason=unsafe-shell-file`).
+
+## Install
+
+Clone the release into `~/.ophis/src`, check the machine, then install:
+
+```sh
+git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+~/.ophis/src/Tools/ophis/install.sh --preflight-only
+~/.ophis/src/Tools/ophis/install.sh
+```
+
+`--preflight-only` checks everything listed above, changes nothing, and ends
+with `OPHIS-INSTALL PREFLIGHT OK prefix=<dir>`. Run it first. If it fails, it
+prints every problem with its fix, then one `OPHIS-INSTALL FAILED` line (see
+[If it fails](#if-it-fails)).
+
+The same in one line, through the bootstrap script, which does the clone for
+you:
+
+```sh
+curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --preflight-only
+```
+
+Options (all optional; `~/.ophis/src/Tools/ophis/install.sh --help` lists them):
+
+- `--no-model`: install without the model. `posit` and healing will not work
+  until you run `~/.ophis/bin/ophis -m ophis.setup` later.
+- `--model FILE`: use a GGUF file you already have (for example
+  `gemma-4-12b-it-Q4_K_M.gguf`) instead of downloading it. The install links to
+  the file; it does not copy it, and the uninstaller removes only the link.
+- `--add-to-path`: append one line, `export PATH="/Users/you/.ophis/bin:$PATH"`
+  (with your own path), tagged `# added by ophis-install`, to `~/.zshrc` (or to the file named by
+  `--shell-file FILE`). Without it nothing outside `~/.ophis` is touched, and
+  the last lines of the run show the line to add yourself.
+- `--prefix DIR`: install somewhere other than `~/.ophis` (`OPHIS_HOME` does the
+  same). The rest of this file assumes `~/.ophis`.
+- `--force-model`, `--without-workbench`, `--jobs N`: see `--help`.
+
+The run takes 20 to 40 minutes, mostly the build and the download. It never
+reads standard input, so it can run unattended. Everything it prints is also
+appended to `~/.ophis/install.log`. If it stops, run the same command again: it
+resumes after the last finished stage, and a download continues where it
+stopped.
+
+## What success looks like
+
+The last lines of a successful run (paths shortened):
+
+```text
+==> [5/6] verify
+==> [6/6] report
+to put ophis on your PATH, add this line to your shell file:
+  export PATH="/Users/you/.ophis/bin:$PATH"
+to remove everything: /Users/you/.ophis/bin/ophis-uninstall --yes
+OPHIS-INSTALL OK prefix=/Users/you/.ophis version=0.7.0 model=installed
+```
+
+The last line is the one to check: it starts with `OPHIS-INSTALL OK`, and
+`model=` is `installed` or `skipped`. The exit status is 0.
+
+Then check the result yourself:
+
+```sh
+~/.ophis/bin/ophis --version          # expect: Python 3.14.7 (Ophis 0.7.0)
+~/.ophis/bin/ophis -m ophis.doctor
+```
+
+A healthy report (memory and GPU depend on the Mac):
+
+```text
+ok    version   Ophis 0.7.0 on Python 3.14.7
+ok    platform  darwin arm64
+ok    memory    24 GiB
+ok    engine    _ophis_llm loaded
+ok    gpu       MTL0 (Apple M5 Pro)
+ok    model     /Users/you/.ophis/python/share/ophis/models/gemma-4-12b-it-Q4_K_M.gguf (size matches; --verify checks the checksum)
+ok    workbench included
+ok    path      /Users/you/.ophis/bin/ophis
+ok    settings  no OPHIS_* variables set
+ophis doctor: ok
+```
+
+`warn` lines are not failures: `path` warns until `~/.ophis/bin` is on `PATH`,
+and `model` warns after `--no-model`. Each warning prints its `fix:`. The
+doctor exits 1 only when a check says `fail`. To also run one real `posit`
+(loads the model, tens of seconds), use
+`~/.ophis/bin/ophis -m ophis.doctor --run`.
+
+## Time and disk
+
+- Time: 20 to 40 minutes on a first install. A rerun of a finished install
+  skips every stage and takes seconds.
+- Disk after the install: about 1.3 GB without the model, about 8.5 GB with it.
+  The build needs more while it runs, hence the 12 GB check (3 GB with
+  `--no-model`).
+- Memory: 16 GB to run the model.
+
+## If it fails
+
+Every failure ends with exactly one line:
+
+```text
+OPHIS-INSTALL FAILED stage=<name> reason=<short> fix="<command>"
+```
+
+and the exit status names the stage. Run the `fix` command, then run the same
+install command again; it resumes. The full output is in
+`~/.ophis/install.log` once preflight has passed.
+
+| Stage | Exit | Meaning | Reasons | What to do |
+|---|---|---|---|---|
+| `preflight` | 10 | The machine or the options are not right. Nothing was built. | `not-apple-silicon`, `missing-tools`, `low-disk`, `unsafe-prefix`, `not-an-ophis-directory`, `model-file-missing`, `unsafe-shell-file`, `bad-arguments`, `unwritable-prefix`, `preflight-failed` (more than one problem: each was printed above with its fix); from the bootstrap also `clone-failed`, `incomplete-checkout` | Run the `fix` command. `not-apple-silicon` has no fix: Ophis runs only on Apple silicon Macs. |
+| `build` | 20 | Compiling the interpreter or the engine failed. | `build-failed` | Read the end of `~/.ophis/install.log`, fix the cause (often a missing tool or no network), and rerun. |
+| `install` | 30 | `make install` into `~/.ophis/python` failed, or `~/.ophis/bin`, the uninstaller or the install record could not be written. | `make-install-failed`, `bin-setup-failed`, `uninstaller-copy-failed`, `marker-write-failed` | Rerun the same command. |
+| `model` | 40 | The model download or check failed. | `model-download-failed` | Rerun: the download resumes. Or rerun with `--no-model` and fetch it later with `~/.ophis/bin/ophis -m ophis.setup`. |
+| `verify` | 50 | The installed interpreter does not pass its own checks. | `doctor-failed`, `uv-check-failed`, `uv-venv-failed` | Run the `fix` command (`~/.ophis/bin/ophis -m ophis.doctor`) and read the `fail` line. The uv reasons appear only when `uv` is installed. |
+| `report` | 60 | The install itself succeeded, but the PATH line could not be written to the shell file (only with `--add-to-path`). | `shell-file-unwritable` | Make the shell file writable, or add the line yourself: `export PATH="$HOME/.ophis/bin:$PATH"`. |
+
+## Configure
+
+Ophis is configured with environment variables. Each has a `-X ophis_<name>`
+spelling for one run, which wins over the variable. All are off or unset by
+default.
+
+- `OPHIS_MODEL=PATH` (`-X ophis_model=PATH`): use this GGUF file in place of the
+  default model.
+- `OPHIS_MODELS_DIR=DIR` (`-X ophis_models_dir=DIR`): keep and look for model
+  files in `DIR` instead of `~/.ophis/python/share/ophis/models`.
+- `OPHIS_SMART_ERRORS=1` (`-X ophis_smart_errors`): when an exception is not
+  caught, it is printed as usual, then explained by the model, and the process
+  exits.
+- `OPHIS_LIVE_HEAL=1` (`-X ophis_live_heal`): when an operation fails (a missing
+  name, attribute or key, a bad `+`, a bad call) and nothing in the program
+  would catch it, the model may supply a value and the program continues with
+  it. It changes the control flow of a failing program.
+- `OPHIS_PERSIST=1` (`-X ophis_persist`): a verified fix may be written back to
+  the source file. Live healing only proposes it, as a diff in
+  `.ophis/heals.jsonl`. Files of the standard library and of installed packages
+  are never rewritten.
+- `OPHIS_SEALED=1` (`-X ophis_sealed`): no `posit` asks the model; each raises
+  an error instead, unless a recorded answer is replayed. It is honoured even
+  under `-E` and `-I`.
+- `OPHIS_WORKBENCH=1` (`-X ophis_workbench`): at a `breakpoint()` or a failure,
+  the process parks and connects out over a Unix socket to an outside tool,
+  which can then inspect and run code in it. Nothing listens inside the
+  process. `OPHIS_DISABLE_WORKBENCH=1` rules it out entirely.
+
+`OPHIS_SMART_ERRORS`, `OPHIS_LIVE_HEAL` and `OPHIS_WORKBENCH` act in every
+process that inherits them, so set them for one command, not in a shell
+profile:
+
+```sh
+OPHIS_SMART_ERRORS=1 ~/.ophis/bin/ophis app.py
+~/.ophis/bin/ophis -X ophis_live_heal app.py
+```
+
+`~/.ophis/bin/ophis --help-env` and `--help-xoptions` list every variable and
+option.
+
+## uv
+
+Ophis works with uv as an interpreter given by path. These are tested:
+
+```sh
+uv venv --python ~/.ophis/bin/ophis
+uv run --python ~/.ophis/bin/ophis app.py
+export UV_PYTHON=~/.ophis/bin/ophis
+```
+
+The model is shared: every virtual environment made from `~/.ophis` uses the
+model installed there, so it is downloaded once, not per environment.
+`uv python list` will not show Ophis; pass the path as above. Without uv,
+install packages with `~/.ophis/bin/ophis -m pip install NAME`, or in a
+virtual environment made with `~/.ophis/bin/ophis -m venv .venv`.
+
+## First program
+
+Save this as `first.py`:
+
+```python
+names = ["Ada Lovelace", "Grace Hopper", "Alan Turing"]
+
+# The annotation is the contract: the answer must be a list of strings.
+surnames: list[str] = posit "the family name of each person" given names
+
+print(surnames)
+```
+
+Run it:
+
+```sh
+~/.ophis/bin/ophis first.py
+```
+
+`posit` asks the model for code that computes the value, checks the code, runs
+it, and checks the result against the annotation. What the program prints is
+the model's answer, and it can be wrong. On one run it printed
+`['Lovelace', 'Hopper', 'Turing']`. An answer that is not a `list[str]` is
+rejected and the `posit` raises an exception; there is no fallback value. The
+first run loads the model, which takes tens of seconds. Without the model, the
+program stops with `ophis.models.ModelNotInstalled`, whose message names the
+setup command; run it as `~/.ophis/bin/ophis -m ophis.setup`.
+
+## Uninstall
+
+See what would be removed, then remove it:
+
+```sh
+~/.ophis/bin/ophis-uninstall --dry-run
+~/.ophis/bin/ophis-uninstall --yes
+```
+
+Success ends with `OPHIS-UNINSTALL OK prefix=<dir>`. It removes `~/.ophis`
+(with the source checkout in `~/.ophis/src`) and the tagged PATH line from
+`~/.zshrc` (`--shell-file FILE` for another file), and nothing else.
+Without `--yes` it asks, and with no terminal to ask on it refuses
+(`reason=needs-yes`). Virtual environments made from Ophis stop working.
+
+- `--keep-model`: move the model out first, to `~/.ophis-models-kept`.
+- `--purge`: also remove models kept outside `~/.ophis`, in `OPHIS_MODELS_DIR`
+  or `~/Library/Application Support/ophis/models`. A model there is removed
+  only when Ophis's own `.verified` record sits beside it; any other file is
+  named and left alone.
+- A model given with `--model FILE` loses its link; the file itself stays.
+
+A refusal prints `OPHIS-UNINSTALL REFUSED reason=<short>`, exits 2, and changes
+nothing. `reason=no-marker` means the directory is not an Ophis install.
+
+## Do not
+
+- Do not use `sudo` for any step. Nothing here needs it.
+- Do not replace the system Python, link `ophis` to `python3`, or put
+  `~/.ophis/python/bin` on `PATH` (it holds a `python3` that would shadow
+  yours). Put only `~/.ophis/bin` on `PATH`.
+- Do not attach Ophis to a real application, or run code you do not trust
+  with it. The check on the code the model writes is not a sandbox.
+- Do not delete `~/.ophis` by hand; run `~/.ophis/bin/ophis-uninstall --yes`,
+  which also removes the PATH line.
+- Do not set `OPHIS_LIVE_HEAL`, `OPHIS_SMART_ERRORS` or `OPHIS_WORKBENCH` in a
+  shell profile.
+
+## Reference
+
+- Using the distribution: https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst
+- The `ophis` package: https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst
+- The tooling and its switches: https://github.com/OWNER/ophis/blob/ophis-0.7.0/Tools/ophis/README.md
+- Examples: https://github.com/OWNER/EXAMPLES
