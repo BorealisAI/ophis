@@ -6,6 +6,7 @@ with stub executables standing in for brew, git and the like.  Only
 `build.sh --print-config` is exercised for the build script: a real run would
 reconfigure and rebuild the tree."""
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -210,6 +211,21 @@ class UninstallScriptTests(ScriptTestCase):
         out = self.uninstall("--prefix", str(prefix), "--yes", "--wipe")
         self.assertRefused(out, "bad-usage")
         self.assertTrue(prefix.exists())
+
+    def test_help_lists_every_option_and_removes_nothing(self):
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--help")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        source = (self.scripts_dir() / "uninstall.sh").read_text()
+        options = set(re.findall(r"(?m)^\s*(--[a-z][a-z-]*)[ )]", source))
+        self.assertGreaterEqual(len(options), 7)
+        for option in options:
+            with self.subTest(option=option):
+                self.assertIn(option, out.stdout)
+        self.assertIn("OPHIS-UNINSTALL OK prefix=<dir>", out.stdout)
+        self.assertIn("OPHIS-UNINSTALL REFUSED reason=<short>", out.stdout)
+        self.assertTrue((prefix / "bin" / "ophis").exists())
+        self.assertTrue((prefix / ".ophis-install").exists())
 
     def test_without_yes_and_without_a_terminal_it_does_nothing(self):
         prefix = self.make_install()

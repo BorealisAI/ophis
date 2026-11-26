@@ -8,6 +8,7 @@ import ast
 import html
 import os
 import re
+import shutil
 import subprocess
 import sysconfig
 import unittest
@@ -480,6 +481,219 @@ class BootstrapTests(OphisTestCase):
         out = self.run_bootstrap()
         self.assertEqual(out.returncode, 10)
         self.assertIn("reason=incomplete-checkout", out.stdout)
+
+
+@unittest.skipUnless(sysconfig.is_python_build(),
+                     "the site is only in a source tree, "
+                     "and this Python is not running from one")
+class PublishingTests(OphisTestCase):
+    """The reference pages, the workflows and set-public-address.sh."""
+
+    # Every file the script may change, relative to the fork root.
+    COPIED = ("site", "Doc/using/ophis.rst", "Tools/ophis/README.md",
+              ".github/workflows/ophis-install.yml",
+              ".github/workflows/ophis-pages.yml")
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.fork = Path(sysconfig.get_config_var("srcdir")).resolve()
+        cls.script = cls.fork / "Tools" / "ophis" / "set-public-address.sh"
+        cls.workflows = cls.fork / ".github" / "workflows"
+        cls.install_md = (cls.fork / "site" / "install.md").read_text(encoding="utf-8")
+        cls.using = (cls.fork / "Doc" / "using" / "ophis.rst").read_text(encoding="utf-8")
+
+    def copy_tree(self):
+        """A copy of the files the script edits, under tmp_path; its root."""
+        root = self.tmp_path / "copy"
+        for name in self.COPIED:
+            source = self.fork / name
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, target)
+            else:
+                shutil.copy2(source, target)
+        return root
+
+    def run_script(self, *args):
+        return subprocess.run(["sh", str(self.script), *args],
+                              capture_output=True, text=True, timeout=60)
+
+    def snapshot(self, root):
+        return {str(p.relative_to(root)): p.read_bytes()
+                for p in sorted(root.rglob("*")) if p.is_file()}
+
+    # --------------------------------------------- set-public-address.sh
+
+    def test_set_public_address_replaces_every_placeholder(self):
+        root = self.copy_tree()
+        before = self.snapshot(root)
+        self.assertIn(b"OWNER", b"".join(before.values()))
+        out = self.run_script("--root", str(root), "acme")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        after = self.snapshot(root)
+        for name, data in after.items():
+            with self.subTest(file=name):
+                self.assertTrue(b"OWNER" not in data, name)
+        joined = b"".join(after.values())
+        self.assertIn(b"https://acme.github.io/ophis/install.md", joined)
+        self.assertIn(b"https://github.com/acme/ophis", joined)
+        self.assertIn(b"https://github.com/acme/EXAMPLES", joined)
+        changed = set(out.stdout.split())
+        self.assertEqual(changed, {n for n in after if after[n] != before[n]})
+        self.assertIn("site/index.html", changed)
+        self.assertIn("Doc/using/ophis.rst", changed)
+
+    def test_set_public_address_renames_the_repository_but_not_the_example(self):
+        root = self.copy_tree()
+        out = self.run_script("--root", str(root), "acme", "lab.py")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        joined = b"".join(self.snapshot(root).values()).decode("utf-8")
+        self.assertIn("https://acme.github.io/lab.py/install.md", joined)
+        self.assertIn("https://github.com/acme/lab.py", joined)
+        self.assertIn("https://github.com/acme/EXAMPLES", joined)
+        self.assertNotRegex(joined, r"acme(\.github\.io|/)ophis(?![\w-])")
+        # The word "ophis" is untouched everywhere else.
+        site = self.snapshot(root)["site/install.md"].decode("utf-8")
+        self.assertIn("~/.ophis/bin/ophis", site)
+        self.assertIn("ophis-0.7.0", site)
+
+    def test_set_public_address_is_idempotent(self):
+        for args in (("acme",), ("acme", "lab")):
+            with self.subTest(args=args):
+                root = self.copy_tree()
+                self.assertNotEqual(self.run_script("--root", str(root), *args).stdout, "")
+                once = self.snapshot(root)
+                again = self.run_script("--root", str(root), *args)
+                self.assertEqual(again.returncode, 0, again.stderr)
+                self.assertEqual(again.stdout, "")
+                self.assertEqual(self.snapshot(root), once)
+                shutil.rmtree(root)
+
+    def test_set_public_address_refuses_bad_names_and_touches_nothing(self):
+        root = self.copy_tree()
+        before = self.snapshot(root)
+        for args in (("a b",), ("a/b",), ("a&b",), ("a\\b",), ("acme", "r e"),
+                     ("acme", "r/s"), ("acme", "r#"), ("",), (), ("a", "b", "c")):
+            with self.subTest(args=args):
+                out = self.run_script("--root", str(root), *args)
+                self.assertEqual(out.returncode, 2, out.stdout + out.stderr)
+                self.assertEqual(out.stdout, "")
+                self.assertEqual(self.snapshot(root), before)
+
+    def test_set_public_address_keeps_file_modes(self):
+        root = self.copy_tree()
+        path = root / "site" / "install.sh"
+        mode = path.stat().st_mode
+        self.run_script("--root", str(root), "acme")
+        self.assertEqual(path.stat().st_mode, mode)
+
+    # ------------------------------------------------ the reference page
+
+    def test_using_doc_shows_the_same_install_command_as_install_md(self):
+        for text in ("curl -fsSL https://OWNER.github.io/ophis/install.sh | sh",
+                     "git clone --depth 1 --branch ophis-0.7.0 "
+                     "https://github.com/OWNER/ophis ~/.ophis/src",
+                     "~/.ophis/src/Tools/ophis/install.sh --preflight-only",
+                     "uv venv --python ~/.ophis/bin/ophis",
+                     "uv run --python ~/.ophis/bin/ophis app.py",
+                     "export UV_PYTHON=~/.ophis/bin/ophis",
+                     "~/.ophis/bin/ophis -m ophis.doctor",
+                     "~/.ophis/bin/ophis-uninstall --dry-run",
+                     "~/.ophis/bin/ophis-uninstall --yes"):
+            with self.subTest(text=text):
+                self.assertTrue(text in self.install_md, "install.md")
+                self.assertTrue(text in self.using, "Doc/using/ophis.rst")
+
+    def test_using_doc_sections_come_before_the_weights_and_name_the_scripts(self):
+        titles = re.findall(r"(?m)^(\S.*)\n={4,}$", self.using)
+        wanted = ["Installing", "Using with uv", "Checking an installation",
+                  "Removing", "One-time setup of the weights"]
+        self.assertEqual([t for t in titles if t in wanted], wanted)
+        building = self.using[self.using.index("\nBuilding\n"):]
+        self.assertIn("Tools/ophis/install.sh", building.split("\nDeployment\n")[0])
+        readme = (self.fork / "Tools" / "ophis" / "README.md").read_text(encoding="utf-8")
+        for name in ("install.sh", "uninstall.sh", "set-public-address.sh"):
+            with self.subTest(name=name):
+                self.assertIn(name, readme)
+
+    def test_using_doc_options_exist_in_the_scripts(self):
+        known = set()
+        for script in ("install.sh", "uninstall.sh"):
+            out = subprocess.run(["sh", str(self.fork / "Tools" / "ophis" / script),
+                                  "--help"], capture_output=True, text=True,
+                                 timeout=60)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            known |= set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", out.stdout))
+        block = self.using[self.using.index("\nInstalling\n"):
+                           self.using.index("\nOne-time setup of the weights\n")]
+        named = set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", block))
+        others = {"--depth", "--branch", "--python", "--version", "--json",
+                  "--verify", "--run"}
+        self.assertGreater(len(named & known), 6)
+        self.assertEqual(named - known - others, set())
+
+    # ------------------------------------------------------ the workflows
+
+    ACTION = re.compile(r"(?m)^\s*-?\s*uses:\s*(\S+)\s*$")
+
+    def workflow(self, name):
+        return (self.workflows / name).read_text(encoding="utf-8")
+
+    def check_actions(self, text):
+        uses = self.ACTION.findall(text)
+        self.assertEqual(len(uses), len(re.findall(r"\buses:", text)))
+        self.assertTrue(uses)
+        for use in uses:
+            with self.subTest(uses=use):
+                self.assertRegex(use, r"^actions/[a-z-]+@v\d+$")
+        return uses
+
+    def test_workflows_are_valid_yaml_with_the_expected_triggers(self):
+        install = self.workflow("ophis-install.yml")
+        pages = self.workflow("ophis-pages.yml")
+        for text in (install, pages):
+            self.assertNotIn("\t", text)
+            self.assertRegex(text, r"(?m)^name: \S")
+            self.assertRegex(text, r"(?m)^on:$")
+            self.assertRegex(text, r"(?m)^jobs:$")
+        # install: by hand, and on a release tag
+        self.assertRegex(install, r"(?m)^  workflow_dispatch:")
+        self.assertRegex(install, r"(?m)^  push:\n    tags:\n      - 'ophis-\*'")
+        self.assertRegex(install, r"(?m)^    runs-on: macos-15$")
+        self.assertIn('Tools/ophis/install.sh --no-model --prefix "$RUNNER_TEMP/ophis"',
+                      install)
+        for command in ("brew install openssl@3 xz",
+                        '"$RUNNER_TEMP/ophis/bin/ophis" -m ophis.doctor --json',
+                        '"$RUNNER_TEMP/ophis/bin/ophis" -m test test_ophis',
+                        '--python "$RUNNER_TEMP/ophis/bin/ophis"',
+                        '"$RUNNER_TEMP/ophis/bin/ophis-uninstall" --yes'):
+            with self.subTest(command=command):
+                self.assertIn(command, install)
+        self.assertIn("uv venv", install)
+        self.assertRegex(install, r'(?m)^\s+test ! -e "\$RUNNER_TEMP/ophis"')
+        # pages: the default branch, only when site/ changes, or by hand
+        self.assertRegex(pages, r"(?m)^  workflow_dispatch:")
+        self.assertRegex(pages, r"(?m)^  push:\n    branches: \[ophis-stdlib\]\n"
+                                r"    paths:\n      - 'site/\*\*'")
+        self.assertRegex(pages, r"(?m)^permissions:\n  contents: read\n"
+                                r"  pages: write\n  id-token: write$")
+        self.assertRegex(pages, r"(?m)^\s+name: github-pages$")
+        self.assertRegex(pages, r"(?m)^\s+path: site$")
+        uses = self.check_actions(pages)
+        for action in ("checkout", "configure-pages", "upload-pages-artifact",
+                       "deploy-pages"):
+            self.assertTrue(any(u.startswith(f"actions/{action}@") for u in uses), action)
+        self.check_actions(install)
+
+    def test_the_workflows_do_not_run_on_every_push_or_pull_request(self):
+        for name in ("ophis-install.yml", "ophis-pages.yml"):
+            text = self.workflow(name)
+            with self.subTest(name=name):
+                self.assertNotIn("pull_request", text)
+                self.assertNotIn("schedule:", text)
+                self.assertNotRegex(text, r"(?m)^  push:\n    branches:\s*\[\s*\*")
 
 
 if __name__ == "__main__":

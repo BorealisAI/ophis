@@ -3,6 +3,51 @@
 The `ophis` library lives in this fork as the standard-library package
 `Lib/ophis/`. Its tests are in `Lib/test/test_ophis/`.
 
+## Install, check and remove
+
+`Tools/ophis/install.sh` builds, installs and verifies Ophis under one
+directory, `~/.ophis` by default (macOS on Apple silicon only; no `sudo`, no
+prompts). It calls `build.sh` for the build, runs `make install`, fetches the
+model, and runs `ophis.doctor`. It ends with `OPHIS-INSTALL OK prefix=<dir>
+version=0.7.0 model=<installed or skipped>`, or with one `OPHIS-INSTALL FAILED
+stage=<name> reason=<short> fix="<command>"` line and an exit status that names
+the stage (preflight 10, build 20, install 30, model 40, verify 50, report 60).
+`--help` lists the options; `--preflight-only` changes nothing.
+
+    git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+    ~/.ophis/src/Tools/ophis/install.sh --preflight-only
+    ~/.ophis/src/Tools/ophis/install.sh
+
+The same through the bootstrap script in `site/install.sh`:
+
+    curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+
+Use it with uv by giving the path to the interpreter:
+
+    uv venv --python ~/.ophis/bin/ophis
+    uv run --python ~/.ophis/bin/ophis app.py
+    export UV_PYTHON=~/.ophis/bin/ophis
+
+Check an installation, then remove it:
+
+    ~/.ophis/bin/ophis -m ophis.doctor
+    ~/.ophis/bin/ophis-uninstall --dry-run
+    ~/.ophis/bin/ophis-uninstall --yes
+
+`uninstall.sh` (installed as `~/.ophis/bin/ophis-uninstall`; `--help` lists its
+options) ends with `OPHIS-UNINSTALL OK prefix=<dir>` or `OPHIS-UNINSTALL
+REFUSED reason=<short>` (exit 2, nothing changed). The reference page is
+`Doc/using/ophis.rst`; the public page and the plain-text instructions for
+coding agents are in `site/`.
+
+## The public address
+
+Until the project is public, the account name in its address is a placeholder;
+`set-public-address.sh ACCOUNT [REPO]` replaces it in `site/`, `Doc/using/ophis.rst`,
+this file and the two workflows (`.github/workflows/ophis-install.yml`, which
+installs Ophis on a macOS runner, and `ophis-pages.yml`, which publishes
+`site/`). It prints the files it changed and is safe to run twice.
+
 ## Build
 
 Run `Tools/ophis/build.sh` from anywhere. It does these things, in order:

@@ -111,6 +111,27 @@ outside_models() {
     done
 }
 
+usage() {
+    cat <<'EOF_USAGE'
+usage: uninstall.sh [options]
+
+Removes an Ophis installation made by install.sh.
+
+  --prefix DIR          remove this installation (default: the one this script
+                        sits in, else $OPHIS_HOME, else ~/.ophis)
+  --dry-run             show what would be removed, change nothing
+  --yes                 do not ask (needed when there is no terminal)
+  --keep-model          move the model to <prefix>-models-kept first
+  --purge               also remove Ophis's models kept outside the prefix
+  --shell-file FILE     the shell file to clean (default: ~/.zshrc)
+  --help                show this text
+
+Ends with one of these lines:
+  OPHIS-UNINSTALL OK prefix=<dir>
+  OPHIS-UNINSTALL REFUSED reason=<short>     (exit 2; nothing was changed)
+EOF_USAGE
+}
+
 main() {
     prefix=
     prefix_given=0
@@ -135,6 +156,7 @@ main() {
             --yes) yes=1; shift ;;
             --keep-model) keep_model=1; shift ;;
             --purge) purge=1; shift ;;
+            --help) usage; exit 0 ;;
             *) refuse bad-usage ;;
         esac
     done
