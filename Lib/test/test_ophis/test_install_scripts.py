@@ -39,7 +39,8 @@ class ScriptTestCase(OphisTestCase):
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
         return directory
 
-    def run_script(self, script_name, *args, env=None, path_dirs=(), stdin=None):
+    def run_script(self, script_name, *args, env=None, path_dirs=(), stdin=None,
+                   cwd=None):
         home = self.tmp_path / "home"
         home.mkdir(exist_ok=True)
         full_env = {
@@ -50,7 +51,7 @@ class ScriptTestCase(OphisTestCase):
         return subprocess.run(
             ["sh", str(self.scripts_dir() / script_name), *args],
             env=full_env, input=stdin, capture_output=True, text=True,
-            timeout=60)
+            timeout=60, cwd=cwd)
 
 
 class BuildScriptTests(ScriptTestCase):
@@ -174,8 +175,13 @@ class UninstallScriptTests(ScriptTestCase):
         spaced = self.tmp_path / "a b"
         spaced.mkdir()
         (spaced / ".ophis-install").write_text("state=complete\n")
-        for bad in ("/", str(home), "", str(spaced),
-                    str(self.tmp_path / "does-not-exist")):
+        # Prefixes outside tmp_path are only ever given with --dry-run, so a
+        # refusal bug could not delete anything real.
+        for bad in ("/", str(home), ""):
+            with self.subTest(prefix=bad):
+                out = self.uninstall("--prefix", bad, "--dry-run")
+                self.assertRefused(out, "unsafe-prefix")
+        for bad in (str(spaced), str(self.tmp_path / "does-not-exist")):
             with self.subTest(prefix=bad):
                 out = self.uninstall("--prefix", bad, "--yes")
                 self.assertRefused(out, "unsafe-prefix")
@@ -393,6 +399,61 @@ class UninstallScriptTests(ScriptTestCase):
         self.assertFalse((user_models / "m.gguf").exists())
         self.assertFalse((user_models / "m.gguf.verified").exists())
         self.assertEqual((user_models / "notes.txt").read_text(), "mine")
+
+    def test_a_record_less_gguf_is_named_and_survives_purge(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        (models / "other-tool.gguf").write_text("not ours")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual((models / "other-tool.gguf").read_text(), "not ours")
+        self.assertFalse((models / "m.gguf").exists())
+        self.assertRegex(out.stdout, r"other-tool\.gguf.*not removed \(no Ophis record\)")
+
+    def test_purge_does_not_split_a_file_name_that_has_a_newline(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        (models / "notes\nx.gguf").write_text("w")
+        (models / "notes\nx.gguf.verified").write_text("{}")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse((models / "notes\nx.gguf").exists())
+        self.assertEqual((models / "notes.txt").read_text(), "mine")
+        (models / "notes").write_text("user file")      # same for a bare name
+        (models / "notes\ny.gguf").write_text("w")
+        (models / "notes\ny.gguf.verified").write_text("{}")
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual((models / "notes").read_text(), "user file")
+        self.assertFalse((models / "notes\ny.gguf").exists())
+
+    def test_keep_model_does_not_split_a_file_name_that_has_a_newline(self):
+        prefix = self.make_install()
+        models = self.models(prefix)
+        (models / "a").write_text("a")
+        (models / "a\nvictim.gguf").write_text("model")
+        cwd = self.tmp_path / "cwd"
+        cwd.mkdir()
+        (cwd / "victim.gguf").write_text("users")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--keep-model",
+                             cwd=cwd)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual((cwd / "victim.gguf").read_text(), "users")
+        kept = Path(os.path.realpath(prefix) + "-models-kept")
+        self.assertEqual((kept / "a\nvictim.gguf").read_text(), "model")
+        self.assertFalse(prefix.exists())
+
+    def test_a_relative_prefix_is_resolved_before_anything_is_moved(self):
+        prefix = self.make_install()
+        (self.models(prefix) / "real.gguf").write_text("real")
+        out = self.uninstall("--prefix", "ophis", "--yes", "--keep-model",
+                             cwd=self.tmp_path)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        kept = Path(os.path.realpath(prefix) + "-models-kept")
+        self.assertEqual((kept / "real.gguf").read_text(), "real")
 
     def test_reports_that_virtual_environments_made_from_it_will_stop_working(self):
         prefix = self.make_install()

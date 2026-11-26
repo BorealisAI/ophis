@@ -78,7 +78,7 @@ clean_shell_file() {
     fi
     [ -f "$target" ] || return 0
     grep -q -e "$TAG\$" "$target" || return 0
-    tmp=$target.ophis-uninstall.$$
+    tmp=$(mktemp "$target.XXXXXX") || return 1   # unpredictable name, same directory
     cp -p -- "$target" "$tmp"          # same permissions as the original
     if strip_tagged "$target" >"$tmp"; then
         mv -f -- "$tmp" "$target"
@@ -88,15 +88,25 @@ clean_shell_file() {
     fi
 }
 
-# Print the *.gguf files (and their .verified records) directly in $1.
-# `-L` is never used: a link is a file here, and is listed as itself.
-model_files() {
+# For the models directory $1 outside the prefix: say what --purge would do
+# with each *.gguf, or (with $2 = remove) do it.  A model is Ophis's own, and
+# so removable, only when its verification record (the file's name plus
+# ".verified", as Lib/ophis/models.py writes it) sits beside it; the directory
+# may be shared with other tools.  Paths are globbed here and used here, never
+# passed through a list, so a file name can contain anything.
+outside_models() {
     for f in "$1"/*.gguf; do
-        if [ -e "$f" ] || [ -L "$f" ]; then
-            printf '%s\n' "$f"
-            if [ -e "$f.verified" ] || [ -L "$f.verified" ]; then
-                printf '%s\n' "$f.verified"
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        if [ -f "$f.verified" ]; then
+            if [ "$2" = remove ]; then
+                rm -f -- "$f" "$f.verified"
+            elif [ "$2" = purge ]; then
+                printf '  %s (will be removed with its record)\n' "$f"
+            else
+                printf '  %s (kept; --purge removes it)\n' "$f"
             fi
+        elif [ "$2" != remove ]; then
+            printf '  %s (not removed (no Ophis record))\n' "$f"
         fi
     done
 }
@@ -171,51 +181,37 @@ main() {
     real_models=
     # Only a models directory that really is inside the prefix is read: if the
     # directory (or a parent of it) is itself a link, its files are not ours.
+    # Paths are globbed where they are used (never joined into a list), so a
+    # file name may hold any character.
     real_models_dir=$(physical_dir "$models" || true)
     case $real_models_dir in
         "$prefix"/*) ;;
         *) real_models_dir= ;;
     esac
-    if [ -n "$real_models_dir" ]; then
-        for f in "$models"/*.gguf; do
-            if [ -L "$f" ]; then
-                linked="$linked$f
-"
-            elif [ -f "$f" ]; then
-                real_models="$real_models$f
-"
+
+    kept_dir=$prefix-models-kept
+    if [ "$keep_model" = 1 ] && [ -n "$real_models_dir" ]; then
+        [ ! -L "$kept_dir" ] || refuse keep-conflict
+        for f in "$real_models_dir"/*.gguf; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            if [ -e "$kept_dir/${f##*/}" ] || [ -L "$kept_dir/${f##*/}" ]; then
+                refuse keep-conflict
             fi
         done
     fi
 
-    kept_dir=$prefix-models-kept
-    if [ "$keep_model" = 1 ] && [ -n "$real_models" ]; then
-        [ ! -L "$kept_dir" ] || refuse keep-conflict
-        printf '%s' "$real_models" | while IFS= read -r f; do
-            if [ -e "$kept_dir/$(basename -- "$f")" ] ||
-               [ -L "$kept_dir/$(basename -- "$f")" ]; then
-                exit 1
-            fi
-        done || refuse keep-conflict
-    fi
-
-    # Model directories outside the prefix; only --purge touches them.
-    outside=
+    # Model directories outside the prefix; only --purge touches them.  Made
+    # absolute and physical here, before we leave the working directory.
+    out_a=
+    out_b=
     add_outside() {
         [ -d "$1" ] || return 0
         dir=$(physical_dir "$1") || return 0
         case $dir in
             "$prefix" | "$prefix"/*) return 0 ;;
         esac
-        [ -n "$(model_files "$dir")" ] || return 0
-        case "
-$outside" in
-            *"
-$dir
-"*) return 0 ;;
-        esac
-        outside="$outside$dir
-"
+        [ "$dir" != "$out_a" ] || return 0
+        if [ -z "$out_a" ]; then out_a=$dir; else out_b=$dir; fi
     }
     if [ -n "${OPHIS_MODELS_DIR:-}" ]; then
         add_outside "$OPHIS_MODELS_DIR"
@@ -227,41 +223,52 @@ $dir
     fi
 
     shell_file=${shell_file:-$home/.zshrc}
+    case $shell_file in
+        /*) ;;
+        *) shell_file=$PWD/$shell_file ;;
+    esac
+
+    # From here on every path is absolute: nothing can resolve against the
+    # caller's working directory, and we are not standing inside the prefix.
+    cd /
 
     # The plan.
     if [ "$dry_run" = 1 ]; then
         printf 'Dry run: nothing will be removed.\n'
     fi
     printf 'Will remove: %s\n' "$prefix"
-    if [ -n "$linked" ]; then
-        printf 'Linked models (the link goes, the file it points to stays):\n'
-        printf '%s' "$linked" | while IFS= read -r f; do
+    if [ -n "$real_models_dir" ]; then
+        header=0
+        for f in "$real_models_dir"/*.gguf; do
+            [ -L "$f" ] || continue
+            [ "$header" = 1 ] || printf 'Linked models (the link goes, the file it points to stays):\n'
+            header=1
             printf '  %s -> %s\n' "$f" "$(readlink "$f")"
         done
-    fi
-    if [ -n "$real_models" ]; then
-        if [ "$keep_model" = 1 ]; then
-            printf 'Models moved to %s first:\n' "$kept_dir"
-        else
-            printf 'Models inside the prefix, removed with it (use --keep-model to save them):\n'
-        fi
-        printf '%s' "$real_models" | while IFS= read -r f; do
+        header=0
+        for f in "$real_models_dir"/*.gguf; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            if [ "$header" = 0 ]; then
+                if [ "$keep_model" = 1 ]; then
+                    printf 'Models moved to %s first:\n' "$kept_dir"
+                else
+                    printf 'Models inside the prefix, removed with it (use --keep-model to save them):\n'
+                fi
+            fi
+            header=1
             printf '  %s\n' "$f"
         done
     fi
     if [ -f "$shell_file" ] && grep -q -e "$TAG\$" "$shell_file"; then
         printf 'Will remove the line tagged "%s" from: %s\n' "$TAG" "$shell_file"
     fi
-    if [ -n "$outside" ]; then
-        if [ "$purge" = 1 ]; then
-            printf 'Will remove the .gguf files (and their .verified records) from:\n'
-        else
-            printf 'Models outside the prefix, kept (use --purge to remove them):\n'
-        fi
-        printf '%s' "$outside" | while IFS= read -r d; do
-            printf '  %s\n' "$d"
-        done
-    fi
+    mode=keep
+    [ "$purge" = 0 ] || mode=purge
+    for d in "$out_a" "$out_b"; do
+        [ -n "$d" ] || continue
+        printf 'Models outside the prefix, in %s:\n' "$d"
+        outside_models "$d" "$mode"
+    done
     printf 'Virtual environments made from %s/python will stop working.\n' "$prefix"
 
     if [ "$dry_run" = 1 ]; then
@@ -282,27 +289,32 @@ $dir
 
     # Act.  Models to keep move first; the prefix goes with one rm -rf, which
     # unlinks symbolic links instead of following them.
-    if [ "$keep_model" = 1 ] && [ -n "$real_models" ]; then
-        mkdir -p -- "$kept_dir"
-        printf '%s' "$real_models" | while IFS= read -r f; do
+    if [ "$keep_model" = 1 ] && [ -n "$real_models_dir" ]; then
+        moved=0
+        for f in "$real_models_dir"/*.gguf; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            if [ "$moved" = 0 ]; then
+                mkdir -p -- "$kept_dir"
+                moved=1
+            fi
             mv -- "$f" "$kept_dir/"
         done
-        printf 'Kept models in: %s\n' "$kept_dir"
+        if [ "$moved" = 1 ]; then
+            printf 'Kept models in: %s\n' "$kept_dir"
+        fi
     fi
 
     clean_shell_file "$shell_file"
 
-    cd /
     case $prefix in
         "" | / | *[[:space:]]*) refuse unsafe-prefix ;;
     esac
     rm -rf -- "$prefix"
 
-    if [ "$purge" = 1 ] && [ -n "$outside" ]; then
-        printf '%s' "$outside" | while IFS= read -r d; do
-            model_files "$d" | while IFS= read -r f; do
-                rm -f -- "$f"
-            done
+    if [ "$purge" = 1 ]; then
+        for d in "$out_a" "$out_b"; do
+            [ -n "$d" ] || continue
+            outside_models "$d" remove
         done
     fi
 
