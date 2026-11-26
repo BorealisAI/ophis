@@ -20,7 +20,8 @@ Run `Tools/ophis/build.sh` from anywhere. It does these things, in order:
    `_ophis_engine/dist/include` and `_ophis_engine/dist/lib`.
 4. Runs `./configure --with-ophis-engine=_ophis_engine/dist` (plus
    `--without-ophis-workbench` if you passed `--without-workbench`) for a
-   release build with the Homebrew OpenSSL and xz paths, builds, regenerates
+   release build with the Homebrew OpenSSL and xz paths (asked of `brew --prefix`,
+   or taken from `OPHIS_OPENSSL_PREFIX` and `OPHIS_XZ_PREFIX`), builds, regenerates
    the parser, keyword list and opcode tables, and builds again.
 
 `build.sh` is a convenience: it fetches and builds the engine, then calls
@@ -53,12 +54,20 @@ on macOS system frameworks. A plain `./configure && make` without the engine
 still works: `_ophis_llm` is simply absent, and `import ophis` and the tests
 that do not run a model do not need it.
 
+`--prefix DIR` sets where `make install` will put the interpreter (default
+`_install/` in the checkout) and `--jobs N` the parallelism of `make` (default:
+the number of CPUs). `--print-config` prints the prefix, job count and the
+OpenSSL and xz locations it resolved, one `name=value` per line, and exits
+without fetching or building anything. If Homebrew's `openssl@3` and `xz` are
+missing and not overridden, the script stops and tells you to run
+`brew install openssl@3 xz`.
+
 Set `OPHIS_FORK_DEBUG=1` for a `--with-pydebug` build (assertions, for C-level
 development). The model runs there too; the engine's own libraries are always
 release builds.
 
 Run `make install` afterwards: it puts the interpreter and `ophis` under
-`_install/`, and runs `ensurepip`, so `pip` exists.
+the prefix (`_install/` by default), and runs `ensurepip`, so `pip` exists.
 
 ## Model weights
 
