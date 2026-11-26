@@ -8,6 +8,7 @@ reconfigure and rebuild the tree."""
 import os
 import stat
 import subprocess
+import sys
 import sysconfig
 import unittest
 from pathlib import Path
@@ -118,6 +119,285 @@ class BuildScriptTests(ScriptTestCase):
                               env=self.overrides)
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("--jobs", out.stderr)
+
+
+class UninstallScriptTests(ScriptTestCase):
+    TAG = "# added by ophis-install"
+
+    def make_install(self, name="ophis", state="complete"):
+        """A fake installation under tmp_path; returns its prefix."""
+        prefix = self.tmp_path / name
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "python" / "share" / "ophis" / "models").mkdir(parents=True)
+        (prefix / ".ophis-install").write_text(f"state={state}\n")
+        (prefix / "bin" / "ophis").write_text("#!/bin/sh\n")
+        (prefix / "bin" / "ophis-uninstall").write_text("#!/bin/sh\n")
+        (prefix / "install.log").write_text("log\n")
+        return prefix
+
+    def models(self, prefix):
+        return prefix / "python" / "share" / "ophis" / "models"
+
+    def uninstall(self, *args, **kwargs):
+        return self.run_script("uninstall.sh", *args, **kwargs)
+
+    def assertRefused(self, out, reason):
+        self.assertEqual(out.returncode, 2, out.stdout + out.stderr)
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL REFUSED reason={reason}")
+
+    def test_refuses_a_directory_without_the_marker(self):
+        prefix = self.make_install()
+        (prefix / ".ophis-install").unlink()
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertRefused(out, "no-marker")
+        self.assertTrue((prefix / "bin" / "ophis").exists())
+
+    def test_refuses_a_marker_that_is_not_ours(self):
+        prefix = self.make_install()
+        (prefix / ".ophis-install").write_text("something else\n")
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertRefused(out, "no-marker")
+        self.assertTrue((prefix / "bin" / "ophis").exists())
+
+    def test_accepts_a_marker_left_by_an_interrupted_install(self):
+        prefix = self.make_install(state="installing")
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse(prefix.exists())
+
+    def test_refuses_root_home_empty_and_whitespace_prefixes(self):
+        home = self.tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        (home / ".ophis-install").write_text("state=complete\n")  # even so
+        (home / "keep").write_text("x")
+        spaced = self.tmp_path / "a b"
+        spaced.mkdir()
+        (spaced / ".ophis-install").write_text("state=complete\n")
+        for bad in ("/", str(home), "", str(spaced),
+                    str(self.tmp_path / "does-not-exist")):
+            with self.subTest(prefix=bad):
+                out = self.uninstall("--prefix", bad, "--yes")
+                self.assertRefused(out, "unsafe-prefix")
+        self.assertTrue((home / "keep").exists())
+        self.assertTrue(spaced.exists())
+
+    def test_refuses_a_prefix_that_contains_the_home_directory(self):
+        (self.tmp_path / ".ophis-install").write_text("state=complete\n")
+        (self.tmp_path / "home").mkdir(exist_ok=True)
+        out = self.uninstall("--prefix", str(self.tmp_path), "--yes")
+        self.assertRefused(out, "unsafe-prefix")
+        self.assertTrue((self.tmp_path / "home").exists())
+
+    def test_refuses_the_home_directory_given_through_a_link(self):
+        home = self.tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        (home / ".ophis-install").write_text("state=complete\n")
+        link = self.tmp_path / "homelink"
+        link.symlink_to(home)
+        out = self.uninstall("--prefix", str(link), "--yes")
+        self.assertRefused(out, "unsafe-prefix")
+        self.assertTrue((home / ".ophis-install").exists())
+
+    def test_refuses_an_unknown_option(self):
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--wipe")
+        self.assertRefused(out, "bad-usage")
+        self.assertTrue(prefix.exists())
+
+    def test_without_yes_and_without_a_terminal_it_does_nothing(self):
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), stdin="y\n")
+        self.assertRefused(out, "needs-yes")
+        self.assertTrue((prefix / "bin" / "ophis").exists())
+
+    def test_dry_run_lists_and_removes_nothing(self):
+        prefix = self.make_install()
+        shell = self.tmp_path / "rc"
+        shell.write_text(f'export PATH="x:$PATH" {self.TAG}\n')
+        out = self.uninstall("--prefix", str(prefix), "--dry-run",
+                             "--shell-file", str(shell))
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(os.path.realpath(prefix), out.stdout)
+        self.assertIn(str(shell), out.stdout)
+        self.assertTrue((prefix / "bin" / "ophis").exists())
+        self.assertIn(self.TAG, shell.read_text())
+
+    def test_yes_removes_the_whole_directory(self):
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL OK prefix={os.path.realpath(prefix)}")
+        self.assertFalse(prefix.exists())
+
+    def test_the_prefix_defaults_to_ophis_home(self):
+        prefix = self.make_install()
+        out = self.uninstall("--yes", env={"OPHIS_HOME": str(prefix)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse(prefix.exists())
+
+    def test_the_prefix_defaults_to_the_parent_of_its_own_bin(self):
+        prefix = self.make_install()
+        script = prefix / "bin" / "ophis-uninstall"
+        script.write_text((self.scripts_dir() / "uninstall.sh").read_text())
+        home = self.tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        out = subprocess.run(
+            ["sh", str(script), "--yes"], capture_output=True, text=True,
+            env={"PATH": "/usr/bin:/bin", "HOME": str(home),
+                 "OPHIS_HOME": str(self.tmp_path / "elsewhere")}, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse(prefix.exists())
+
+    def test_a_linked_model_loses_its_link_but_the_file_stays(self):
+        prefix = self.make_install()
+        outside = self.tmp_path / "outside"
+        outside.mkdir()
+        weights = outside / "big.gguf"
+        weights.write_text("weights")
+        (self.models(prefix) / "big.gguf").symlink_to(weights)
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(str(weights), out.stdout)
+        self.assertFalse(prefix.exists())
+        self.assertEqual(weights.read_text(), "weights")
+
+    def test_a_linked_model_stays_even_when_the_link_is_the_prefix_models_dir(self):
+        prefix = self.make_install()
+        outside = self.tmp_path / "outside"
+        outside.mkdir()
+        (outside / "big.gguf").write_text("weights")
+        shutil_models = self.models(prefix)
+        shutil_models.rmdir()
+        shutil_models.symlink_to(outside)
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--keep-model")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse(prefix.exists())
+        self.assertEqual((outside / "big.gguf").read_text(), "weights")
+
+    def test_keep_model_moves_a_real_model_file_beside_the_prefix_and_says_where(self):
+        prefix = self.make_install()
+        (self.models(prefix) / "real.gguf").write_text("real")
+        outside = self.tmp_path / "outside.gguf"
+        outside.write_text("linked")
+        (self.models(prefix) / "link.gguf").symlink_to(outside)
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--keep-model")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        kept = Path(os.path.realpath(prefix) + "-models-kept")
+        self.assertIn(str(kept), out.stdout)
+        self.assertEqual((kept / "real.gguf").read_text(), "real")
+        self.assertFalse((kept / "link.gguf").exists())
+        self.assertFalse(prefix.exists())
+        self.assertEqual(outside.read_text(), "linked")
+
+    def test_keep_model_refuses_rather_than_overwrite_a_kept_file(self):
+        prefix = self.make_install()
+        (self.models(prefix) / "real.gguf").write_text("new")
+        kept = Path(os.path.realpath(prefix) + "-models-kept")
+        kept.mkdir()
+        (kept / "real.gguf").write_text("old")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--keep-model")
+        self.assertRefused(out, "keep-conflict")
+        self.assertEqual((kept / "real.gguf").read_text(), "old")
+        self.assertEqual((self.models(prefix) / "real.gguf").read_text(), "new")
+
+    def test_removes_only_the_tagged_path_line_from_the_shell_file(self):
+        prefix = self.make_install()
+        shell = self.tmp_path / "rc"
+        shell.write_bytes(
+            b"# my rc\n"
+            b'export PATH="$HOME/.ophis/bin:$PATH"\n'
+            b'export PATH="/x/bin:$PATH" # added by ophis-install\n'
+            b"  indented  \t\n"
+            b"# added by ophis-install is mentioned here but not at the end\n"
+            b"last line without newline")
+        shell.chmod(0o640)
+        out = self.uninstall("--prefix", str(prefix), "--yes",
+                             "--shell-file", str(shell))
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(
+            shell.read_bytes(),
+            b"# my rc\n"
+            b'export PATH="$HOME/.ophis/bin:$PATH"\n'
+            b"  indented  \t\n"
+            b"# added by ophis-install is mentioned here but not at the end\n"
+            b"last line without newline")
+        self.assertEqual(stat.S_IMODE(shell.stat().st_mode), 0o640)
+        self.assertEqual([p.name for p in self.tmp_path.iterdir()
+                          if "rc" in p.name], ["rc"])
+
+    def test_the_shell_file_defaults_to_zshrc_in_home_and_may_be_missing(self):
+        prefix = self.make_install()
+        zshrc = self.tmp_path / "home" / ".zshrc"
+        out = self.uninstall("--prefix", str(prefix), "--yes")   # no file yet
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse(zshrc.exists())
+        prefix = self.make_install()
+        zshrc.write_text(f"keep\nPATH=y {self.TAG}\n")
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(zshrc.read_text(), "keep\n")
+
+    def make_outside_models(self, directory):
+        directory.mkdir(parents=True)
+        (directory / "m.gguf").write_text("w")
+        (directory / "m.gguf.verified").write_text("{}")
+        (directory / "notes.txt").write_text("mine")
+        return directory
+
+    def test_names_but_keeps_a_model_in_OPHIS_MODELS_DIR_without_purge(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        out = self.uninstall("--prefix", str(prefix), "--yes",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(str(models), out.stdout)
+        self.assertTrue((models / "m.gguf").exists())
+        self.assertTrue((models / "m.gguf.verified").exists())
+
+    def test_purge_removes_the_model_in_OPHIS_MODELS_DIR(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse((models / "m.gguf").exists())
+        self.assertFalse((models / "m.gguf.verified").exists())
+        self.assertEqual((models / "notes.txt").read_text(), "mine")
+        self.assertEqual(out.stdout.splitlines()[-1],
+                         f"OPHIS-UNINSTALL OK prefix={os.path.realpath(prefix)}")
+
+    def test_purge_dry_run_removes_nothing(self):
+        prefix = self.make_install()
+        models = self.make_outside_models(self.tmp_path / "elsewhere")
+        out = self.uninstall("--prefix", str(prefix), "--dry-run", "--purge",
+                             env={"OPHIS_MODELS_DIR": str(models)})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertTrue((models / "m.gguf").exists())
+
+    def test_purge_also_covers_the_per_user_models_directory(self):
+        home = self.tmp_path / "home"
+        if sys.platform == "darwin":
+            base = home / "Library" / "Application Support" / "ophis"
+        else:
+            base = home / ".local" / "share" / "ophis"
+        user_models = self.make_outside_models(base / "models")
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--yes")
+        self.assertIn(str(user_models), out.stdout)
+        self.assertTrue((user_models / "m.gguf").exists())
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--yes", "--purge")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse((user_models / "m.gguf").exists())
+        self.assertFalse((user_models / "m.gguf.verified").exists())
+        self.assertEqual((user_models / "notes.txt").read_text(), "mine")
+
+    def test_reports_that_virtual_environments_made_from_it_will_stop_working(self):
+        prefix = self.make_install()
+        out = self.uninstall("--prefix", str(prefix), "--dry-run")
+        self.assertRegex(out.stdout, r"(?i)virtual environments.*stop working")
 
 
 if __name__ == "__main__":
