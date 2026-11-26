@@ -1214,6 +1214,13 @@ always available. Unless explicitly noted otherwise, all variables are read-only
 
    .. note::
 
+      Ophis distribution only: ``sys.implementation.ophis_version`` is the
+      Ophis release as a string (for example ``"0.7.0"``), and
+      ``sys.implementation.cache_tag`` is ``'cpython-314-ophis'`` so that
+      bytecode caches never mix with those of stock CPython.
+
+   .. note::
+
       The addition of new required attributes must go through the normal PEP
       process. See :pep:`421` for more information.
 

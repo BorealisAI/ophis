@@ -30,6 +30,7 @@ Data members:
 #include "pycore_pathconfig.h"    // _PyPathConfig_ComputeSysPath0()
 #include "pycore_pyerrors.h"      // _PyErr_GetRaisedException()
 #include "pycore_pylifecycle.h"   // _PyErr_WriteUnraisableDefaultHook()
+#include "ophis_version.h"
 #include "pycore_pymath.h"        // _PY_SHORT_FLOAT_REPR
 #include "pycore_pymem.h"         // _PyMem_DefaultRawFree()
 #include "pycore_pystate.h"       // _PyThreadState_GET()
@@ -3770,7 +3771,7 @@ make_version_info(PyThreadState *tstate)
 const char *_PySys_ImplName = NAME;
 #define MAJOR Py_STRINGIFY(PY_MAJOR_VERSION)
 #define MINOR Py_STRINGIFY(PY_MINOR_VERSION)
-#define TAG NAME "-" MAJOR MINOR
+#define TAG NAME "-" MAJOR MINOR "-ophis"
 const char *_PySys_ImplCacheTag = TAG;
 #undef NAME
 #undef MAJOR
@@ -3801,6 +3802,14 @@ make_impl_info(PyObject *version_info)
     if (value == NULL)
         goto error;
     res = PyDict_SetItemString(impl_info, "cache_tag", value);
+    Py_DECREF(value);
+    if (res < 0)
+        goto error;
+
+    value = PyUnicode_FromString(OPHIS_VERSION);
+    if (value == NULL)
+        goto error;
+    res = PyDict_SetItemString(impl_info, "ophis_version", value);
     Py_DECREF(value);
     if (res < 0)
         goto error;
