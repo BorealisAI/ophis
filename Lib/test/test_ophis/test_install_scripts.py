@@ -461,5 +461,275 @@ class UninstallScriptTests(ScriptTestCase):
         self.assertRegex(out.stdout, r"(?i)virtual environments.*stop working")
 
 
+class InstallScriptTests(ScriptTestCase):
+    """install.sh with every outside tool and both heavy steps stubbed.  Every
+    run names an explicit --prefix under tmp_path."""
+
+    def setUp(self):
+        super().setUp()
+        self.prefix = self.tmp_path / "ophis"
+        self.calls = self.tmp_path / "python-calls"
+        self.build_flag = self.tmp_path / "build-fails"
+        self.setup_flag = self.tmp_path / "setup-fails"
+        self.build_log = self.tmp_path / "build-calls"
+        self.make_log = self.tmp_path / "make-calls"
+        self.cellar = self.tmp_path / "cellar"
+        (self.cellar / "openssl@3").mkdir(parents=True)
+        (self.cellar / "xz").mkdir()
+        self.build_cmd = self.fake_bin("fake-build", f"""#!/bin/sh
+echo "$@" >> {self.build_log}
+if [ -e {self.build_flag} ]; then exit 1; fi
+exit 0
+""") / "fake-build"
+        self.make_cmd = self.fake_bin("fake-make", f"""#!/bin/sh
+echo "$@ prefix=$OPHIS_INSTALL_PYTHON_PREFIX" >> {self.make_log}
+mkdir -p "$OPHIS_INSTALL_PYTHON_PREFIX/bin"
+cat > "$OPHIS_INSTALL_PYTHON_PREFIX/bin/python3.14" <<'PY'
+#!/bin/sh
+echo "$@" >> {self.calls}
+case "$*" in
+  "-m ophis.doctor --json") echo '{{"ok": true}}' ;;
+  "-m ophis.setup"*) if [ -e {self.setup_flag} ]; then exit 1; fi ;;
+esac
+exit 0
+PY
+chmod 755 "$OPHIS_INSTALL_PYTHON_PREFIX/bin/python3.14"
+""") / "fake-make"
+
+    def machine(self, *, arch="arm64", mem=32 * 2**30, free_kb=100 * 2**20,
+                brew=True):
+        """A PATH directory of stubs describing a Mac, and a second one
+        holding brew (if wanted)."""
+        d = self.fake_bin("uname", f"""#!/bin/sh
+[ "$1" = "-s" ] && echo Darwin && exit 0
+[ "$1" = "-m" ] && echo {arch} && exit 0
+echo Darwin
+""")
+        for name, body in {
+            "xcode-select": "echo /Library/Developer/CommandLineTools",
+            "sysctl": f"echo {mem}",
+            "df": f"echo Filesystem 1024-blocks Used Available Capacity Mounted; "
+                  f"echo /dev/x 1 1 {free_kb} 1% /",
+        }.items():
+            stub = d / name
+            stub.write_text(f"#!/bin/sh\n{body}\n")
+            stub.chmod(0o755)
+        dirs = [d]
+        if brew:
+            dirs.append(self.fake_bin(
+                "brew", f'#!/bin/sh\n[ "$1" = "--prefix" ] && echo "{self.cellar}/$2" '
+                        '&& exit 0\nexit 1\n'))
+        return dirs
+
+    def install(self, *args, machine=None, env=None, prefix=True, **kw):
+        full_env = {"OPHIS_INSTALL_BUILD_CMD": str(self.build_cmd),
+                    "OPHIS_INSTALL_MAKE_CMD": str(self.make_cmd)}
+        full_env.update(env or {})
+        argv = (["--prefix", str(self.prefix)] if prefix else []) + list(args)
+        return self.run_script("install.sh", *argv, env=full_env,
+                               path_dirs=machine if machine is not None
+                               else self.machine(), **kw)
+
+    def last_line(self, out):
+        return out.stdout.rstrip("\n").splitlines()[-1]
+
+    def assertFailed(self, out, stage, code, reason=None):
+        self.assertEqual(out.returncode, code, out.stdout + out.stderr)
+        pattern = (rf'^OPHIS-INSTALL FAILED stage={stage} reason='
+                   rf'{reason or "[a-z0-9-]+"} fix="[^"]+"$')
+        self.assertRegex(self.last_line(out), pattern)
+        self.assertEqual(out.stdout.count("OPHIS-INSTALL FAILED"), 1)
+
+    def python_calls(self):
+        return self.calls.read_text().splitlines() if self.calls.exists() else []
+
+    def test_preflight_only_passes_on_a_good_machine_and_builds_nothing(self):
+        out = self.install("--preflight-only")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertFalse(self.prefix.exists())
+        self.assertFalse(self.build_log.exists())
+
+    def test_preflight_lists_every_missing_item_at_once_with_fixes(self):
+        out = self.install("--preflight-only",
+                           machine=self.machine(arch="x86_64", brew=False))
+        self.assertFailed(out, "preflight", 10, "preflight-failed")
+        self.assertIn("Apple silicon", out.stdout)
+        self.assertIn("brew install openssl@3 xz", out.stdout)
+        self.assertFalse(self.prefix.exists())
+
+    def test_a_single_problem_names_its_own_reason(self):
+        out = self.install("--preflight-only",
+                           machine=self.machine(free_kb=1024))
+        self.assertFailed(out, "preflight", 10, "low-disk")
+
+    def test_no_model_needs_less_disk(self):
+        machine = self.machine(free_kb=4 * 2**20)
+        self.assertFailed(self.install("--preflight-only", machine=machine),
+                          "preflight", 10, "low-disk")
+        out = self.install("--preflight-only", "--no-model", machine=machine)
+        self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_refuses_an_existing_directory_that_is_not_an_ophis_install(self):
+        self.prefix.mkdir()
+        (self.prefix / "precious").write_text("x")
+        out = self.install()
+        self.assertFailed(out, "preflight", 10, "not-an-ophis-directory")
+        self.assertEqual([p.name for p in self.prefix.iterdir()], ["precious"])
+
+    def test_accepts_an_empty_directory_and_one_holding_only_src(self):
+        for contents in ((), ("src",)):
+            with self.subTest(contents=contents):
+                self.prefix.mkdir(exist_ok=True)
+                for name in contents:
+                    (self.prefix / name).mkdir(exist_ok=True)
+                out = self.install("--preflight-only")
+                self.assertEqual(out.returncode, 0, out.stdout)
+
+    def test_refuses_dangerous_prefixes(self):
+        spaced = str(self.tmp_path / "a b")
+        for bad in ("/", str(self.tmp_path / "home"), "", spaced):
+            with self.subTest(prefix=bad):
+                out = self.install("--prefix", bad, prefix=False)
+                self.assertFailed(out, "preflight", 10, "unsafe-prefix")
+        self.assertFalse(Path(spaced).exists())
+
+    def full_run(self, *args, **kw):
+        out = self.install(*args, **kw)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        return out
+
+    def test_full_run_creates_the_layout(self):
+        self.full_run()
+        ophis = self.prefix / "bin" / "ophis"
+        self.assertTrue(ophis.is_symlink())
+        self.assertEqual(ophis.resolve(),
+                         (self.prefix / "python/bin/python3.14").resolve())
+        self.assertEqual(sorted(p.name for p in (self.prefix / "bin").iterdir()),
+                         ["ophis", "ophis-uninstall"])
+        uninstall = self.prefix / "bin" / "ophis-uninstall"
+        self.assertFalse(uninstall.is_symlink())
+        self.assertEqual(uninstall.stat().st_mode & 0o777, 0o755)
+        marker = (self.prefix / ".ophis-install").read_text().splitlines()
+        self.assertIn("version=0.7.0", marker)
+        self.assertIn("state=complete", marker)
+        self.assertTrue(any(l.startswith("commit=") for l in marker))
+        self.assertTrue(any(l.startswith("date=") for l in marker))
+        self.assertTrue((self.prefix / "install.log").read_text())
+        self.assertEqual(sorted(p.name for p in (self.prefix / ".stamps").iterdir()),
+                         ["build", "install", "model", "verify"])
+
+    def test_build_gets_the_prefix_and_the_options(self):
+        self.full_run("--jobs", "3", "--without-workbench")
+        self.assertEqual(self.build_log.read_text().strip(),
+                         f"--prefix {self.prefix}/python --jobs 3 --without-workbench")
+        self.assertEqual(self.make_log.read_text().strip(),
+                         f"install prefix={self.prefix}/python")
+
+    def test_success_line(self):
+        out = self.full_run()
+        self.assertEqual(self.last_line(out),
+                         f"OPHIS-INSTALL OK prefix={self.prefix} version=0.7.0 "
+                         "model=installed")
+        self.assertIn("-m ophis.doctor --json", self.python_calls())
+        self.assertIn("-m ophis.doctor --run", self.python_calls())
+
+    def test_build_failure_reports_stage_build_and_exit_20(self):
+        self.build_flag.write_text("")
+        out = self.install()
+        self.assertFailed(out, "build", 20, "build-failed")
+        self.assertFalse((self.prefix / ".stamps" / "build").exists())
+
+    def test_rerun_after_a_build_failure_resumes_and_succeeds(self):
+        self.build_flag.write_text("")
+        self.assertEqual(self.install().returncode, 20)
+        self.build_flag.unlink()
+        out = self.full_run()
+        self.assertIn("OPHIS-INSTALL OK", self.last_line(out))
+        self.assertTrue((self.prefix / "python/bin/python3.14").exists())
+
+    def test_rerun_of_a_finished_install_skips_every_stage(self):
+        self.full_run()
+        builds = self.build_log.read_text()
+        out = self.full_run()
+        for n, name in enumerate(("build", "install", "model", "verify"), 2):
+            self.assertIn(f"==> [{n}/6] {name}: already done", out.stdout)
+        self.assertEqual(self.build_log.read_text(), builds)
+        self.assertIn("model=installed", self.last_line(out))
+        self.assertIn("state=complete", (self.prefix / ".ophis-install").read_text())
+
+    def test_no_model_skips_the_model_stage(self):
+        out = self.full_run("--no-model")
+        self.assertIn("model=skipped", self.last_line(out))
+        self.assertFalse(any("ophis.setup" in c for c in self.python_calls()))
+        self.assertFalse((self.prefix / ".stamps" / "model").exists())
+        self.assertNotIn("-m ophis.doctor --run", self.python_calls())
+
+    def test_under_16gb_skips_the_model_and_still_succeeds(self):
+        out = self.full_run(machine=self.machine(mem=8 * 2**30))
+        self.assertIn("model=skipped", self.last_line(out))
+        self.assertIn("--force-model", out.stdout)
+        self.assertFalse(any("ophis.setup" in c for c in self.python_calls()))
+
+    def test_force_model_names_the_default_model_under_16gb(self):
+        out = self.full_run("--force-model", machine=self.machine(mem=8 * 2**30))
+        self.assertIn("model=installed", self.last_line(out))
+        self.assertIn("-m ophis.setup gemma-4-12b", self.python_calls())
+
+    def test_a_later_run_with_force_model_does_the_skipped_model(self):
+        low = self.machine(mem=8 * 2**30)
+        self.full_run(machine=low)
+        out = self.full_run("--force-model", machine=low)
+        self.assertIn("model=installed", self.last_line(out))
+        self.assertIn("==> [3/6] install: already done", out.stdout)
+
+    def test_model_file_is_passed_to_setup_as_from_and_link(self):
+        gguf = self.tmp_path / "m.gguf"
+        gguf.write_text("x")
+        self.full_run("--model", str(gguf))
+        self.assertIn(f"-m ophis.setup --from {gguf} --link", self.python_calls())
+
+    def test_model_failure_reports_stage_model_exit_40_and_says_rerun_resumes(self):
+        self.setup_flag.write_text("")
+        out = self.install()
+        self.assertFailed(out, "model", 40, "model-download-failed")
+        self.assertRegex(out.stdout, r"(?i)rerunning the same command resumes")
+        self.assertTrue((self.prefix / ".stamps" / "install").exists())
+        self.setup_flag.unlink()
+        self.assertIn("OPHIS-INSTALL OK", self.last_line(self.full_run()))
+
+    def test_does_not_touch_the_shell_file_without_add_to_path(self):
+        self.full_run()
+        self.assertFalse((self.tmp_path / "home" / ".zshrc").exists())
+
+    def test_add_to_path_appends_one_tagged_line_once(self):
+        shell = self.tmp_path / "rc"
+        shell.write_text("alias a=b")        # no trailing newline
+        self.full_run("--add-to-path", "--shell-file", str(shell))
+        self.full_run("--add-to-path", "--shell-file", str(shell))
+        line = f'export PATH="{self.prefix}/bin:$PATH" # added by ophis-install'
+        self.assertEqual(shell.read_text(), f"alias a=b\n{line}\n")
+
+    def test_add_to_path_defaults_to_zshrc_in_home_and_creates_it(self):
+        self.full_run("--add-to-path")
+        text = (self.tmp_path / "home" / ".zshrc").read_text()
+        self.assertEqual(text.count("# added by ophis-install"), 1)
+
+    def test_never_reads_stdin(self):
+        out = self.install(stdin="")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def test_help_lists_every_option(self):
+        out = self.run_script("install.sh", "--help")
+        self.assertEqual(out.returncode, 0)
+        for option in ("--prefix", "--model", "--no-model", "--force-model",
+                       "--add-to-path", "--shell-file", "--without-workbench",
+                       "--jobs", "--preflight-only", "--help"):
+            self.assertIn(option, out.stdout)
+
+    def test_an_unknown_option_ends_with_the_failure_line(self):
+        out = self.install("--bogus")
+        self.assertFailed(out, "preflight", 10, "bad-arguments")
+
+
 if __name__ == "__main__":
     unittest.main()
