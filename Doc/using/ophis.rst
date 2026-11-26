@@ -49,6 +49,128 @@ that a model writes for a :keyword:`posit` expression is not a sandbox (see
 :ref:`ophis-posit`), and the project's guidance is to use the distribution
 with applications that can tolerate its mistakes.  The model can be wrong.
 
+.. _ophis-install:
+
+Installing
+==========
+
+*Ophis distribution only.*  The installer builds the distribution from source
+and puts it, with its model, in one directory, :file:`~/.ophis`.  It runs on
+macOS on Apple silicon, and nowhere else: it refuses any other machine.  It
+never uses :program:`sudo`, never asks a question, and writes nothing outside
+its directory unless it is given ``--add-to-path``.  It does not replace or
+shadow ``python3``: :file:`~/.ophis/bin` holds only ``ophis`` and
+``ophis-uninstall``.
+
+The machine needs 16 GB of memory to run the model (with less, the install
+skips the model), 12 GB of free disk space (3 GB with ``--no-model``), the
+Xcode command-line tools, and Homebrew's ``openssl@3`` and ``xz``.  It needs
+the network to fetch the source, the model engine and the model (7.1 GB).  The
+build and install take about 5 to 15 minutes, depending on the Mac;
+downloading the model is extra and depends on the connection.  Afterwards the
+installation uses about 1 GB without the model and about 8 GB with it.  Clone
+the release, check the machine, then install::
+
+   git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+   ~/.ophis/src/Tools/ophis/install.sh --preflight-only
+   ~/.ophis/src/Tools/ophis/install.sh
+
+The same, through a bootstrap script that does the clone::
+
+   curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+
+``--preflight-only`` checks everything and changes nothing.  The install
+command runs for a long time (5 to 15 minutes for the build, and longer for
+the model download), so give it a long timeout or run it in the background; if
+it was cut off, read :file:`~/.ophis/install.log` and run the same command
+again.  The script runs six stages (preflight, build, install, model, verify
+and report).  If it stops, also after an interrupt (``reason=interrupted``),
+it ends with one line, ``OPHIS-INSTALL FAILED stage=<name>
+reason=<short> fix="<command>"``, and exits with a status that names the stage:
+10, 20, 30, 40, 50 or 60 in that order.  Run the ``fix`` command and the same
+install command again: it resumes after the last finished stage.  A successful
+run ends with ``OPHIS-INSTALL OK prefix=<dir> version=0.7.0 model=<installed or
+skipped>`` and exits with 0.  Everything it prints is also in
+:file:`~/.ophis/install.log`.
+
+``install.sh --help`` lists the options.  The ones to know are ``--no-model``
+(install without the model; fetch it later with ``~/.ophis/bin/ophis -m
+ophis.setup``), ``--model FILE`` (link a GGUF file that you already have),
+``--prefix DIR`` (install elsewhere; ``OPHIS_HOME`` does the same) and
+``--add-to-path`` (append one tagged line to :file:`~/.zshrc`, or to the file
+named by ``--shell-file``).  The installer unsets the interpreter's own
+``OPHIS_*`` settings (such as :envvar:`OPHIS_MODELS_DIR` and
+:envvar:`OPHIS_SEALED`) for its run and names those that were set;
+``OPHIS_HOME`` is still read.  The page https://OWNER.github.io/ophis/ is written
+for people, and https://OWNER.github.io/ophis/install.md is the same
+instructions for a coding agent.
+
+.. _ophis-uv:
+
+Using with uv
+=============
+
+Give `uv <https://docs.astral.sh/uv/>`_ the path to the interpreter.  The
+commands below are tested::
+
+   uv venv --python ~/.ophis/bin/ophis
+   uv run --python ~/.ophis/bin/ophis app.py
+   export UV_PYTHON=~/.ophis/bin/ophis
+
+Every virtual environment made from :file:`~/.ophis` shares the model installed
+there, so it is downloaded once.  ``uv python list`` does not show Ophis;
+always pass the path.
+
+.. _ophis-doctor:
+
+Checking an installation
+========================
+
+::
+
+   ~/.ophis/bin/ophis --version
+   ~/.ophis/bin/ophis -m ophis.doctor
+
+The first prints ``Python 3.14.7 (Ophis 0.7.0)``.  The second checks the
+version, platform, memory, engine, GPU, model, workbench, ``PATH`` and
+settings, one line each, as ``ok``, ``warn`` or ``fail``; the version line
+also names the commit that the interpreter was built from.  It ends with
+``ophis doctor: ok`` when every check is ``ok``, or with ``ophis doctor: N
+warnings, no failures`` (``1 warning`` for one) when it found only warnings.  A
+``warn`` is not a failure: the ``path`` check warns until
+:file:`~/.ophis/bin` is on ``PATH``, so a fresh install normally ends this
+way.  Each warning prints a ``fix:``.  The exit status is 0 in both cases, and
+1 only when a check says ``fail``.  See
+:ref:`ophis-cli` for ``--json``, ``--verify`` and ``--run``.
+
+.. _ophis-remove:
+
+Removing
+========
+
+See what would be removed, then remove it::
+
+   ~/.ophis/bin/ophis-uninstall --dry-run
+   ~/.ophis/bin/ophis-uninstall --yes
+
+This removes :file:`~/.ophis` (with the source checkout in
+:file:`~/.ophis/src`) and the ``PATH`` line that the installer added for it to
+:file:`~/.zshrc` (``--shell-file FILE`` names another file), and nothing
+else.  Without ``--yes`` it asks, and with no terminal to ask on it refuses.
+Success ends with ``OPHIS-UNINSTALL OK prefix=<dir>``, and ``--dry-run`` with
+``OPHIS-UNINSTALL DRY-RUN prefix=<dir>``.  A refusal ends with
+``OPHIS-UNINSTALL REFUSED reason=<short>``, exits with 2 and changes nothing.
+A step that fails once the removal has begun ends it with
+``OPHIS-UNINSTALL FAILED reason=<short>`` and exit status 1.
+Virtual environments made from the installation stop working.
+
+``--keep-model`` first moves the model to :file:`~/.ophis-models-kept`.
+``--purge`` also removes models kept outside the directory, in
+:envvar:`OPHIS_MODELS_DIR` or the user's data directory, but only those with
+Ophis's own ``.verified`` record beside them.  A model installed with ``--model
+FILE`` loses its link; the file stays.  ``ophis-uninstall --help`` lists the
+options.
+
 .. _ophis-setup:
 
 One-time setup of the weights
@@ -132,6 +254,11 @@ The operator channel
 
 Building
 ========
+
+To install the distribution, use :file:`Tools/ophis/install.sh` (see
+:ref:`ophis-install`): it calls the script below, installs the result under one
+directory, fetches the model and checks the outcome.  To build in a source tree
+without installing, use the script itself.
 
 The script :file:`Tools/ophis/build.sh` builds the distribution.  It fetches
 the engine at its pinned revision into a directory that the source tree

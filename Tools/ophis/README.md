@@ -3,6 +3,60 @@
 The `ophis` library lives in this fork as the standard-library package
 `Lib/ophis/`. Its tests are in `Lib/test/test_ophis/`.
 
+## Install, check and remove
+
+`Tools/ophis/install.sh` builds, installs and verifies Ophis under one
+directory, `~/.ophis` by default (macOS on Apple silicon only; no `sudo`, no
+prompts). It calls `build.sh` for the build, runs `make install`, fetches the
+model, and runs `ophis.doctor`. It ends with `OPHIS-INSTALL OK prefix=<dir>
+version=0.7.0 model=<installed or skipped>`, or with one `OPHIS-INSTALL FAILED
+stage=<name> reason=<short> fix="<command>"` line and an exit status that names
+the stage (preflight 10, build 20, install 30, model 40, verify 50, report 60).
+`--help` lists the options; `--preflight-only` changes nothing. An interrupt
+ends the run with `reason=interrupted`, and the `fix` of any failure a rerun
+resolves is the same command with every option given. The run takes minutes
+(longer with the model download), so an agent should give it a long timeout or
+run it in the background. The interpreter's run-time `OPHIS_*` variables
+(`OPHIS_MODELS_DIR`, `OPHIS_SEALED` and the rest) are unset for the install.
+
+    git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+    ~/.ophis/src/Tools/ophis/install.sh --preflight-only
+    ~/.ophis/src/Tools/ophis/install.sh
+
+The same through the bootstrap script in `site/install.sh`:
+
+    curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+
+Use it with uv by giving the path to the interpreter:
+
+    uv venv --python ~/.ophis/bin/ophis
+    uv run --python ~/.ophis/bin/ophis app.py
+    export UV_PYTHON=~/.ophis/bin/ophis
+
+Check an installation, then remove it:
+
+    ~/.ophis/bin/ophis -m ophis.doctor
+    ~/.ophis/bin/ophis-uninstall --dry-run
+    ~/.ophis/bin/ophis-uninstall --yes
+
+`uninstall.sh` (installed as `~/.ophis/bin/ophis-uninstall`; `--help` lists its
+options) ends with one of `OPHIS-UNINSTALL OK prefix=<dir>`,
+`OPHIS-UNINSTALL DRY-RUN prefix=<dir>` (`--dry-run`, nothing changed),
+`OPHIS-UNINSTALL REFUSED reason=<short>` (exit 2, nothing changed) or
+`OPHIS-UNINSTALL FAILED reason=<short>` (exit 1, a step of the removal
+failed). It removes only the shell-file PATH line of the prefix it removes.
+The reference page is
+`Doc/using/ophis.rst`; the public page and the plain-text instructions for
+coding agents are in `site/`.
+
+## The public address
+
+Until the project is public, the account name in its address is a placeholder;
+`set-public-address.sh ACCOUNT [REPO]` replaces it in `site/`, `Doc/using/ophis.rst`,
+this file and the two workflows (`.github/workflows/ophis-install.yml`, which
+installs Ophis on a macOS runner, and `ophis-pages.yml`, which publishes
+`site/`). It prints the files it changed and is safe to run twice.
+
 ## Build
 
 Run `Tools/ophis/build.sh` from anywhere. It does these things, in order:
@@ -20,7 +74,8 @@ Run `Tools/ophis/build.sh` from anywhere. It does these things, in order:
    `_ophis_engine/dist/include` and `_ophis_engine/dist/lib`.
 4. Runs `./configure --with-ophis-engine=_ophis_engine/dist` (plus
    `--without-ophis-workbench` if you passed `--without-workbench`) for a
-   release build with the Homebrew OpenSSL and xz paths, builds, regenerates
+   release build with the Homebrew OpenSSL and xz paths (asked of `brew --prefix`,
+   or taken from `OPHIS_OPENSSL_PREFIX` and `OPHIS_XZ_PREFIX`), builds, regenerates
    the parser, keyword list and opcode tables, and builds again.
 
 `build.sh` is a convenience: it fetches and builds the engine, then calls
@@ -53,12 +108,20 @@ on macOS system frameworks. A plain `./configure && make` without the engine
 still works: `_ophis_llm` is simply absent, and `import ophis` and the tests
 that do not run a model do not need it.
 
+`--prefix DIR` sets where `make install` will put the interpreter (default
+`_install/` in the checkout) and `--jobs N` the parallelism of `make` (default:
+the number of CPUs). `--print-config` prints the prefix, job count and the
+OpenSSL and xz locations it resolved, one `name=value` per line, and exits
+without fetching or building anything. If Homebrew's `openssl@3` and `xz` are
+missing and not overridden, the script stops and tells you to run
+`brew install openssl@3 xz`.
+
 Set `OPHIS_FORK_DEBUG=1` for a `--with-pydebug` build (assertions, for C-level
 development). The model runs there too; the engine's own libraries are always
 release builds.
 
 Run `make install` afterwards: it puts the interpreter and `ophis` under
-`_install/`, and runs `ensurepip`, so `pip` exists.
+the prefix (`_install/` by default), and runs `ensurepip`, so `pip` exists.
 
 ## Model weights
 

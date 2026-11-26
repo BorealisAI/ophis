@@ -40,4 +40,4 @@ class StdlibPackageTests(OphisTestCase):
         r = subprocess.run([sys.executable, "-c", "import ophis; print(ophis.__version__)"],
                            cwd=self.tmp_path, env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, msg=r.stderr)
-        self.assertEqual(r.stdout.strip(), "0.6.8")
+        self.assertEqual(r.stdout.strip(), "0.7.0")

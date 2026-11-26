@@ -1265,6 +1265,36 @@ naming it).  If the machine has less memory than a model that was asked for
 needs, it warns and goes on.
 
 
+Checking an installation
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: none
+
+   python -m ophis.doctor [--json] [--verify] [--run]
+
+A read-only health check.  It reports, in this order, ``version``,
+``platform``, ``memory``, ``engine``, ``gpu``, ``model``, ``workbench``,
+``path`` and ``settings`` (every ``OPHIS_*`` variable that is set), each as
+``ok``, ``warn`` or ``fail`` with a detail and, when something is wrong, a
+fix.  A missing model, a missing Metal device, less than 16 GiB of memory
+and an ``ophis`` that is not on :envvar:`PATH` are warnings; an engine that
+cannot be imported or a model file of the wrong size are failures.
+
+``--json``
+   Print one object instead of text: ``ok``, ``ophis_version``,
+   ``python_version``, ``prefix`` and ``checks``, a list of objects with
+   ``name``, ``status``, ``detail`` and ``fix``.
+
+``--verify``
+   Also compute the SHA-256 of the model file (it reads about 7 GB).
+
+``--run``
+   Also resolve one real ``posit``, which loads the model, and report it as
+   a ``posit`` check.  Without this option the model is never loaded.
+
+The command returns 0 when no check failed and 1 otherwise.
+
+
 Running a script under the workbench
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

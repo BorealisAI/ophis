@@ -1220,6 +1220,7 @@ PYTHON_HEADERS= \
 		$(srcdir)/Include/opcode_ids.h \
 		$(srcdir)/Include/osdefs.h \
 		$(srcdir)/Include/osmodule.h \
+		$(srcdir)/Include/ophis_version.h \
 		$(srcdir)/Include/patchlevel.h \
 		$(srcdir)/Include/pyatomic.h \
 		$(srcdir)/Include/pybuffer.h \

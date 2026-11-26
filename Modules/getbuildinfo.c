@@ -4,6 +4,7 @@
 
 #include "Python.h"
 #include "pycore_pylifecycle.h"   // _Py_gitidentifier()
+#include "ophis_version.h"
 
 #ifndef DONT_HAVE_STDIO_H
 #include <stdio.h>
@@ -37,9 +38,7 @@
 #endif
 
 static int initialized = 0;
-static char buildinfo[50 + sizeof(GITVERSION) +
-                      ((sizeof(GITTAG) > sizeof(GITBRANCH)) ?
-                       sizeof(GITTAG) : sizeof(GITBRANCH))];
+static char buildinfo[50 + sizeof(GITVERSION) + sizeof("ophis-" OPHIS_VERSION)];
 
 const char *
 Py_GetBuildInfo(void)
@@ -50,12 +49,10 @@ Py_GetBuildInfo(void)
     initialized = 1;
     const char *revision = _Py_gitversion();
     const char *sep = *revision ? ":" : "";
-    const char *gitid = _Py_gitidentifier();
-    if (!(*gitid)) {
-        gitid = "main";
-    }
+    /* The identifier before the colon names the Ophis release, not the git
+       branch or tag; the revision after it is unchanged. */
     PyOS_snprintf(buildinfo, sizeof(buildinfo),
-                  "%s%s%s, %.20s, %.9s", gitid, sep, revision,
+                  "ophis-" OPHIS_VERSION "%s%s, %.20s, %.9s", sep, revision,
                   DATE, TIME);
     return buildinfo;
 }

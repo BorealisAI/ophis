@@ -1,0 +1,46 @@
+# Installs Ophis the way a user does (no model), checks it, and removes it.
+# Runs by hand and on a release tag; it is not part of every push.
+name: Ophis install
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'ophis-*'
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install, check and remove (macOS arm64, no model)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build tools
+        run: brew install openssl@3 xz
+      - name: Record the shell file
+        run: |
+          if [ -e "$HOME/.zshrc" ]; then shasum "$HOME/.zshrc"; else echo absent; fi > "$RUNNER_TEMP/zshrc.before"
+      - name: Install
+        run: Tools/ophis/install.sh --no-model --prefix "$RUNNER_TEMP/ophis"
+      - name: Doctor
+        run: |
+          "$RUNNER_TEMP/ophis/bin/ophis" --version
+          "$RUNNER_TEMP/ophis/bin/ophis" -m ophis.doctor --json
+      - name: Tests
+        run: '"$RUNNER_TEMP/ophis/bin/ophis" -m test test_ophis'
+      - name: uv
+        run: |
+          brew install uv
+          cd "$RUNNER_TEMP"
+          uv venv --python "$RUNNER_TEMP/ophis/bin/ophis" "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -c "import sys; print(sys.version)"
+      - name: Uninstall
+        run: |
+          "$RUNNER_TEMP/ophis/bin/ophis-uninstall" --yes
+          test ! -e "$RUNNER_TEMP/ophis"
+          if [ -e "$HOME/.zshrc" ]; then shasum "$HOME/.zshrc"; else echo absent; fi > "$RUNNER_TEMP/zshrc.after"
+          cmp "$RUNNER_TEMP/zshrc.before" "$RUNNER_TEMP/zshrc.after"
+          test ! -e "$HOME/Library/Application Support/ophis"

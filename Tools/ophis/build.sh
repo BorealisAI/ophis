@@ -10,6 +10,12 @@
 #                                       (must be a clean checkout of the pinned commit;
 #                                        --allow-dirty-engine overrides that check)
 #   Tools/ophis/build.sh --without-workbench                 # leave ophis.workbench out of the install
+#   Tools/ophis/build.sh --prefix DIR --jobs N               # install prefix (default _install) and make -j
+#   Tools/ophis/build.sh --print-config                      # print prefix, jobs, openssl, xz; build nothing
+#
+# --prefix and --jobs default to $FORK_DIR/_install and `sysctl -n hw.ncpu`.
+# OpenSSL and xz are located with `brew --prefix openssl@3` / `brew --prefix xz`
+# unless OPHIS_OPENSSL_PREFIX / OPHIS_XZ_PREFIX name them.
 #
 # --without-workbench: passes ./configure --without-ophis-workbench. The
 # installed distribution (make install) then contains no ophis.workbench
@@ -50,6 +56,9 @@ ENGINE_SRC="${OPHIS_ENGINE_DIR:-}"
 ENGINE_ONLY=0
 ALLOW_DIRTY_ENGINE=0
 WITHOUT_WORKBENCH=0
+PREFIX="$FORK_DIR/_install"
+JOBS=""
+PRINT_CONFIG=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -58,6 +67,11 @@ while [ $# -gt 0 ]; do
         --engine-only) ENGINE_ONLY=1; shift;;
         --allow-dirty-engine) ALLOW_DIRTY_ENGINE=1; shift;;
         --without-workbench) WITHOUT_WORKBENCH=1; shift;;
+        --prefix) PREFIX="${2:?--prefix needs a directory}"; shift 2;;
+        --prefix=*) PREFIX="${1#--prefix=}"; shift;;
+        --jobs) JOBS="${2:?--jobs needs a number}"; shift 2;;
+        --jobs=*) JOBS="${1#--jobs=}"; shift;;
+        --print-config) PRINT_CONFIG=1; shift;;
         *) echo "build.sh: unknown argument: $1" >&2; exit 2;;
     esac
 done
@@ -69,6 +83,41 @@ die() { echo "build.sh: $*" >&2; exit 1; }
 case "$FORK_DIR" in
     *[[:space:]]*) die "the fork directory path contains whitespace ($FORK_DIR); move it to a path without spaces";;
 esac
+
+# Where Homebrew keeps openssl@3 and xz: OPHIS_OPENSSL_PREFIX / OPHIS_XZ_PREFIX
+# if set, else whatever `brew --prefix` says (not a hard-coded /opt/homebrew).
+brew_prefix() {
+    local override="$1" formula="$2" found
+    if [ -n "$override" ]; then
+        found="$override"
+    else
+        # `brew --prefix` prints the would-be path even for a formula that is
+        # not installed, so the directory is checked below.
+        found="$(brew --prefix "$formula" 2>/dev/null || true)"
+    fi
+    [ -n "$found" ] && [ -d "$found" ] \
+        || die "cannot find $formula${found:+ (no directory $found)}: install it with: brew install openssl@3 xz (or set OPHIS_OPENSSL_PREFIX and OPHIS_XZ_PREFIX to existing directories)"
+    printf '%s\n' "$found"
+}
+
+if [ -z "$JOBS" ]; then
+    # sysctl lives in /usr/sbin, which a minimal PATH may lack.
+    JOBS="$(PATH="$PATH:/usr/sbin:/sbin" sysctl -n hw.ncpu)"
+fi
+case "$JOBS" in
+    ''|*[!0-9]*|0) die "--jobs needs a positive number, got: $JOBS";;
+esac
+
+# An engine-only run never configures, so it does not need the libraries.
+if [ "$ENGINE_ONLY" = "0" ] || [ "$PRINT_CONFIG" = "1" ]; then
+    OPENSSL_PREFIX="$(brew_prefix "${OPHIS_OPENSSL_PREFIX:-}" openssl@3)"
+    XZ_PREFIX="$(brew_prefix "${OPHIS_XZ_PREFIX:-}" xz)"
+fi
+
+if [ "$PRINT_CONFIG" = "1" ]; then
+    printf 'prefix=%s\njobs=%s\nopenssl=%s\nxz=%s\n' "$PREFIX" "$JOBS" "$OPENSSL_PREFIX" "$XZ_PREFIX"
+    exit 0
+fi
 
 engine_fetch() {
     if [ -n "$ENGINE_SRC" ]; then
@@ -119,7 +168,7 @@ engine_cmake() {
     if [ ! -x "$venv/bin/cmake" ]; then
         echo "==> cmake not found; installing it with pip into $venv (build-time only)"
         python3 -m venv "$venv" || die "python3 -m venv failed; install CMake and rerun"
-        "$venv/bin/pip" install -q --disable-pip-version-check cmake || die "pip install cmake failed; install CMake and rerun"
+        "$venv/bin/pip" install -q --disable-pip-version-check --no-cache-dir cmake || die "pip install cmake failed; install CMake and rerun"
     fi
     CMAKE="$venv/bin/cmake"
 }
@@ -200,10 +249,10 @@ if [ "$WITHOUT_WORKBENCH" = "1" ]; then
     WORKBENCH_FLAG="--without-ophis-workbench"
     echo "==> ophis.workbench will be left out of the installed distribution"
 fi
-CPPFLAGS="-I/opt/homebrew/opt/xz/include -I/opt/homebrew/opt/openssl@3/include" \
-LDFLAGS="-L/opt/homebrew/opt/xz/lib -L/opt/homebrew/opt/openssl@3/lib" \
-./configure $DEBUG_FLAG --prefix="$PWD/_install" \
-    --with-openssl=/opt/homebrew/opt/openssl@3 \
+CPPFLAGS="-I$XZ_PREFIX/include -I$OPENSSL_PREFIX/include" \
+LDFLAGS="-L$XZ_PREFIX/lib -L$OPENSSL_PREFIX/lib" \
+./configure $DEBUG_FLAG --prefix="$PREFIX" \
+    --with-openssl="$OPENSSL_PREFIX" \
     --with-ophis-engine="$ENGINE_PREFIX" $WORKBENCH_FLAG
 
 echo "==> make pybuilddir.txt (restore build-tree landmark; ./configure invalidates it,"
@@ -214,7 +263,7 @@ echo "==> make -j (full build FIRST, then regen, then rebuild)"
 echo "    On 3.14 the regen tools import stdlib modules (tempfile -> random -> math)"
 echo "    that a freshly-bootstrapped python.exe does not yet have as built extension"
 echo "    modules; a complete build first gives regen a python.exe that can run them."
-make -j"$(sysctl -n hw.ncpu)"
+make -j"$JOBS"
 
 echo "==> make regen-pegen (regenerates Parser/parser.c from Grammar/python.gram --"
 echo "    the posit/given soft keywords live there)"
@@ -227,7 +276,7 @@ echo "==> make regen-cases (regenerates Python/generated_cases.c.h etc. from byt
 make regen-cases PYTHON_FOR_REGEN="$PWD/python.exe"
 
 echo "==> make -j"
-make -j"$(sysctl -n hw.ncpu)"
+make -j"$JOBS"
 
 echo "==> build complete"
 ./python.exe --version

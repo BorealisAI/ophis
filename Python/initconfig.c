@@ -7,6 +7,7 @@
 #include "pycore_pathconfig.h"    // _Py_path_config
 #include "pycore_pyerrors.h"      // _PyErr_GetRaisedException()
 #include "pycore_pylifecycle.h"   // _Py_PreInitializeFromConfig()
+#include "ophis_version.h"
 #include "pycore_pymem.h"         // _PyMem_DefaultRawMalloc()
 #include "pycore_pyhash.h"        // _Py_HashSecret
 #include "pycore_pystate.h"       // _PyThreadState_GET()
@@ -3321,8 +3322,12 @@ config_parse_cmdline(PyConfig *config, PyWideStringList *warnoptions,
     } while (1);
 
     if (print_version) {
-        printf("Python %s\n",
-                (print_version >= 2) ? Py_GetVersion() : PY_VERSION);
+        if (print_version >= 2) {
+            printf("Python %s\n", Py_GetVersion());
+        }
+        else {
+            printf("Python %s (Ophis %s)\n", PY_VERSION, OPHIS_VERSION);
+        }
         return _PyStatus_EXIT(0);
     }
 

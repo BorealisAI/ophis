@@ -1,4 +1,4 @@
-__version__ = "0.6.8"
+__version__ = "0.7.0"
 
 # Importing ophis registers the posit resolver. This is a cheap, fork-only,
 # idempotent side effect: it points the interpreter's posit entry point at the
