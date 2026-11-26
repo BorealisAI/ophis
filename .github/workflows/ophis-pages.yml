@@ -3,7 +3,7 @@ name: Ophis pages
 
 on:
   push:
-    branches: [ophis-stdlib]
+    branches: [v3.14.7-ophis]
     paths:
       - 'site/**'
   workflow_dispatch:

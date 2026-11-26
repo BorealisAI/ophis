@@ -821,7 +821,7 @@ class PublishingTests(OphisTestCase):
                       uninstall)
         # pages: the default branch, only when site/ changes, or by hand
         self.assertRegex(pages, r"(?m)^  workflow_dispatch:")
-        self.assertRegex(pages, r"(?m)^  push:\n    branches: \[ophis-stdlib\]\n"
+        self.assertRegex(pages, r"(?m)^  push:\n    branches: \[v3.14.7-ophis\]\n"
                                 r"    paths:\n      - 'site/\*\*'")
         self.assertRegex(pages, r"(?m)^permissions:\n  contents: read\n"
                                 r"  pages: write\n  id-token: write$")
