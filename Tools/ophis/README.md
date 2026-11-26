@@ -12,7 +12,12 @@ model, and runs `ophis.doctor`. It ends with `OPHIS-INSTALL OK prefix=<dir>
 version=0.7.0 model=<installed or skipped>`, or with one `OPHIS-INSTALL FAILED
 stage=<name> reason=<short> fix="<command>"` line and an exit status that names
 the stage (preflight 10, build 20, install 30, model 40, verify 50, report 60).
-`--help` lists the options; `--preflight-only` changes nothing.
+`--help` lists the options; `--preflight-only` changes nothing. An interrupt
+ends the run with `reason=interrupted`, and the `fix` of any failure a rerun
+resolves is the same command with every option given. The run takes minutes
+(longer with the model download), so an agent should give it a long timeout or
+run it in the background. The interpreter's run-time `OPHIS_*` variables
+(`OPHIS_MODELS_DIR`, `OPHIS_SEALED` and the rest) are unset for the install.
 
     git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
     ~/.ophis/src/Tools/ophis/install.sh --preflight-only

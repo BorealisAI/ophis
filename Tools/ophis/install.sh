@@ -21,7 +21,10 @@
 # be written).  A finished stage leaves a
 # stamp in PREFIX/.stamps, so running the same command again resumes where the
 # last run stopped.  Everything is also appended to PREFIX/install.log (opened
-# once preflight has passed).
+# once preflight has passed).  An interrupt (INT, TERM or HUP) ends the run
+# with the failure line of the current stage and reason=interrupted.  The fix=
+# of a failure that a rerun resolves is the same command, with this script's
+# absolute path and every option that was given.
 #
 # This script builds in the checkout it lives in; it does not copy it.
 #
@@ -31,10 +34,28 @@
 #                            checkout, with OPHIS_INSTALL_PYTHON_PREFIX set to
 #                            PREFIX/python
 #
-# Other environment: OPHIS_HOME (default prefix), OPHIS_OPENSSL_PREFIX and
-# OPHIS_XZ_PREFIX (as for build.sh).
+# Other environment: OPHIS_HOME (default prefix); OPHIS_OPENSSL_PREFIX,
+# OPHIS_XZ_PREFIX, OPHIS_ENGINE_DIR and OPHIS_FORK_DEBUG (as for build.sh).  The interpreter's own run-time variables (OPHIS_MODEL,
+# OPHIS_MODELS_DIR, OPHIS_SEALED, OPHIS_LIVE_HEAL, OPHIS_SMART_ERRORS,
+# OPHIS_WORKBENCH, OPHIS_DISABLE_WORKBENCH, OPHIS_PERSIST, OPHIS_BRAIN) are
+# unset, so the build, the model and the checks are not changed by them; one
+# line names those that were set.
 
 set -eu
+unset CDPATH
+
+# The run-time switches of the interpreter would put the model outside the
+# prefix (OPHIS_MODELS_DIR), make the verify stage fail (OPHIS_SEALED, a
+# missing OPHIS_MODEL), or act inside the build's own python.
+IGNORED_VARS=
+for var in OPHIS_MODEL OPHIS_MODELS_DIR OPHIS_SEALED OPHIS_LIVE_HEAL \
+           OPHIS_SMART_ERRORS OPHIS_WORKBENCH OPHIS_DISABLE_WORKBENCH \
+           OPHIS_PERSIST OPHIS_BRAIN; do
+    if eval "[ -n \"\${$var+set}\" ]"; then
+        IGNORED_VARS="$IGNORED_VARS $var"
+        unset "$var"
+    fi
+done
 
 VERSION=0.7.0
 TAG='# added by ophis-install'
@@ -43,7 +64,7 @@ MIN_MEM_BYTES=17179869184          # 16 GB
 MIN_DISK_KB_MODEL=12582912         # 12 GB
 MIN_DISK_KB_NO_MODEL=3145728       # 3 GB
 
-SELF=$0
+SELF=$(cd -- "$(dirname -- "$0")" && pwd)/$(basename -- "$0")
 FORK_DIR=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 
 usage() {
@@ -66,7 +87,9 @@ Builds, installs and verifies Ophis under one directory.
 Stages and exit codes on failure: preflight 10, build 20, install 30,
 model 40, verify 50, report 60 (the shell file could not be written).
 
-Rerunning the same command resumes after a failure.
+Rerunning the same command resumes after a failure, or after an interrupt
+(reason=interrupted).  The build takes minutes and the model download longer:
+give the command a long timeout, or run it in the background.
 Failures end with: OPHIS-INSTALL FAILED stage=<name> reason=<short> fix="<command>"
 EOF
 }
@@ -75,7 +98,7 @@ EOF
 
 LOG=
 say() {
-    printf '%s\n' "$*"
+    printf '%s\n' "$*" || :
     if [ -n "$LOG" ]; then printf '%s\n' "$*" >>"$LOG" 2>/dev/null || :; fi
 }
 
@@ -85,6 +108,7 @@ fail() {
     exit "$2"
 }
 
+STAGE=preflight
 stage_banner() { say "==> [$1/6] $2"; }
 
 # ------------------------------------------------------------- arguments
@@ -134,6 +158,40 @@ esac
 if [ "$NO_MODEL" = 1 ] && { [ -n "$MODEL_FILE" ] || [ "$FORCE_MODEL" = 1 ]; }; then
     bad_args "--no-model cannot be combined with --model or --force-model"
 fi
+
+# The command that repeats this run: this script by its absolute path, and
+# every option that was given (the paths in it pass the safe-character rule
+# by the time a stage after preflight prints it).
+resume_command() {
+    cmd="sh $SELF --prefix $PREFIX"
+    if [ -n "$MODEL_FILE" ]; then cmd="$cmd --model $MODEL_FILE"; fi
+    if [ "$NO_MODEL" = 1 ]; then cmd="$cmd --no-model"; fi
+    if [ "$FORCE_MODEL" = 1 ]; then cmd="$cmd --force-model"; fi
+    if [ "$WITHOUT_WORKBENCH" = 1 ]; then cmd="$cmd --without-workbench"; fi
+    if [ -n "$JOBS" ]; then cmd="$cmd --jobs $JOBS"; fi
+    if [ "$ADD_TO_PATH" = 1 ]; then
+        cmd="$cmd --add-to-path"
+        if [ -n "$SHELL_FILE" ]; then cmd="$cmd --shell-file $SHELL_TARGET"; fi
+    fi
+    printf '%s' "$cmd"
+}
+SHELL_TARGET=$SHELL_FILE
+RESUME=$(resume_command)
+
+# An interrupt ends with the failure line of the stage that was running.
+on_signal() {
+    trap - INT TERM HUP
+    trap '' PIPE     # a closed terminal must not stop the line reaching the log
+    case $STAGE in
+        preflight) fail preflight 10 interrupted "$RESUME" ;;
+        build) fail build 20 interrupted "$RESUME" ;;
+        install) fail install 30 interrupted "$RESUME" ;;
+        model) fail model 40 interrupted "$RESUME" ;;
+        verify) fail verify 50 interrupted "$RESUME" ;;
+        *) fail report 60 interrupted "$RESUME" ;;
+    esac
+}
+trap on_signal INT TERM HUP
 
 BUILD_CMD=${OPHIS_INSTALL_BUILD_CMD:-$FORK_DIR/Tools/ophis/build.sh}
 MAKE_CMD=${OPHIS_INSTALL_MAKE_CMD:-make}
@@ -217,8 +275,14 @@ preflight() {
         SHELL_TARGET=${SHELL_FILE:-${HOME:+$HOME/.zshrc}}
         if [ -z "$SHELL_TARGET" ]; then
             problem bad-arguments "--add-to-path needs --shell-file when HOME is empty" "sh $SELF --add-to-path --shell-file FILE"
-        elif has_unsafe_char "$SHELL_TARGET"; then
-            problem unsafe-shell-file "the shell file has a character outside A-Za-z0-9/._+@-: $SHELL_TARGET" "sh $SELF --add-to-path --shell-file \$HOME/.zshrc"
+        else
+            case $SHELL_TARGET in
+                /*) ;;
+                *) SHELL_TARGET=$PWD/$SHELL_TARGET ;;
+            esac
+            if has_unsafe_char "$SHELL_TARGET"; then
+                problem unsafe-shell-file "the shell file has a character outside A-Za-z0-9/._+@-: $SHELL_TARGET" "sh $SELF --add-to-path --shell-file \$HOME/.zshrc"
+            fi
         fi
     fi
 
@@ -227,7 +291,9 @@ preflight() {
             /*) ;;
             *) MODEL_FILE=$PWD/$MODEL_FILE ;;
         esac
-        if [ ! -f "$MODEL_FILE" ]; then
+        if has_unsafe_char "$MODEL_FILE"; then
+            problem unsafe-model-path "the model path has a character outside A-Za-z0-9/._+@-: $MODEL_FILE" "link the file from a path made of A-Za-z0-9/._+@- and give that path to --model"
+        elif [ ! -f "$MODEL_FILE" ]; then
             problem model-file-missing "the model file does not exist: $MODEL_FILE" "sh $SELF --no-model"
         fi
     fi
@@ -258,8 +324,10 @@ preflight() {
                 problem not-an-ophis-directory "$PREFIX exists and is not a directory" "sh $SELF --prefix \$HOME/.ophis"
             elif [ -f "$PREFIX/.ophis-install" ]; then
                 :
-            elif [ -z "$(ls -A "$PREFIX")" ] || [ "$(ls -A "$PREFIX")" = src ]; then
+            elif [ -z "$(ls -A "$PREFIX")" ]; then
                 :
+            elif [ "$(ls -A "$PREFIX")" = src ] && [ -f "$PREFIX/src/Tools/ophis/install.sh" ]; then
+                :   # the bootstrap's checkout
             else
                 problem not-an-ophis-directory "$PREFIX exists and is not an Ophis install" "sh $SELF --prefix \$HOME/.ophis"
             fi
@@ -274,7 +342,11 @@ preflight() {
 }
 
 stage_banner 1 preflight
+if [ -n "$IGNORED_VARS" ]; then
+    say "note: ignored from the environment, so they cannot change the install:$IGNORED_VARS"
+fi
 preflight
+RESUME=$(resume_command)
 
 if [ "$PREFLIGHT_ONLY" = 1 ]; then
     say "OPHIS-INSTALL PREFLIGHT OK prefix=$PREFIX"
@@ -322,13 +394,13 @@ stamped() { [ -f "$STAMPS/$1" ]; }
 # stamp STAGE CODE: record that STAGE finished (printf, because a failed
 # redirection on the `:` special builtin would end the shell silently).
 stamp() { printf '' >"$STAMPS/$1" || fail "$1" "$2" stamp-failed "$RESUME"; }
-RESUME="sh $SELF --prefix $PREFIX"
 
 # ----------------------------------------------------------------- build
 
 if stamped build; then
     stage_banner 2 "build: already done"
 else
+    STAGE=build
     stage_banner 2 build
     set -- --prefix "$PREFIX/python"
     if [ -n "$JOBS" ]; then set -- "$@" --jobs "$JOBS"; fi
@@ -345,6 +417,7 @@ fi
 if stamped install; then
     stage_banner 3 "install: already done"
 else
+    STAGE=install
     stage_banner 3 install
     OPHIS_INSTALL_PYTHON_PREFIX=$PREFIX/python
     export OPHIS_INSTALL_PYTHON_PREFIX
@@ -378,6 +451,7 @@ if stamped model; then
 elif [ -n "$MODEL_SKIPPED" ]; then
     stage_banner 4 "model: skipped ($MODEL_SKIPPED)"
 else
+    STAGE=model
     stage_banner 4 model
     if [ -n "$MODEL_FILE" ]; then
         set -- -m ophis.setup --from "$MODEL_FILE" --link
@@ -387,10 +461,14 @@ else
         set -- -m ophis.setup
     fi
     if ! run_logged "$OPHIS" "$@"; then
+        if [ -n "$MODEL_FILE" ]; then
+            say "The model file was not accepted; the lines above say why."
+            fail model 40 model-file-rejected "$OPHIS -m ophis.setup --from $MODEL_FILE --link"
+        fi
         say "The model step failed; rerunning the same command resumes (a download continues where it stopped)."
         fail model 40 model-download-failed "$RESUME"
     fi
-    rm -f "$STAMPS/verify"   # a new model must be run by verify
+    rm -f "$STAMPS/verify" || :   # a new model must be run by verify
     stamp model 40
     MODEL_STATE=installed
 fi
@@ -400,6 +478,7 @@ fi
 if stamped verify; then
     stage_banner 5 "verify: already done"
 else
+    STAGE=verify
     stage_banner 5 verify
     if ! run_logged "$OPHIS" -m ophis.doctor --json; then
         fail verify 50 doctor-failed "$OPHIS -m ophis.doctor"
@@ -418,7 +497,7 @@ else
             rm -rf "$uvdir"
         else
             rm -rf "$uvdir"
-            fail verify 50 uv-venv-failed "uv venv --python $OPHIS /tmp/ophis-venv"
+            fail verify 50 uv-venv-failed "uv venv --python $OPHIS $(dirname -- "$PREFIX")/ophis-venv"
         fi
     fi
     stamp verify 50
@@ -426,6 +505,7 @@ fi
 
 # ---------------------------------------------------------------- report
 
+STAGE=report
 stage_banner 6 report
 PATH_LINE="export PATH=\"$PREFIX/bin:\$PATH\" $TAG"
 if [ "$ADD_TO_PATH" = 1 ]; then

@@ -7,10 +7,13 @@ with stub executables standing in for brew, git and the like.  Only
 reconfigure and rebuild the tree."""
 import os
 import re
+import shlex
+import signal
 import stat
 import subprocess
 import sys
 import sysconfig
+import time
 import unittest
 from pathlib import Path
 
@@ -492,8 +495,10 @@ class InstallScriptTests(ScriptTestCase):
         self.cellar = self.tmp_path / "cellar"
         (self.cellar / "openssl@3").mkdir(parents=True)
         (self.cellar / "xz").mkdir()
+        self.seen_env = self.tmp_path / "ophis-env-seen"
         self.build_cmd = self.fake_bin("fake-build", f"""#!/bin/sh
 echo "$@" >> {self.build_log}
+env | grep '^OPHIS_' >> {self.seen_env} || :
 if [ -e {self.build_flag} ]; then exit 1; fi
 exit 0
 """) / "fake-build"
@@ -503,6 +508,7 @@ mkdir -p "$OPHIS_INSTALL_PYTHON_PREFIX/bin"
 cat > "$OPHIS_INSTALL_PYTHON_PREFIX/bin/python3.14" <<'PY'
 #!/bin/sh
 echo "$@" >> {self.calls}
+env | grep '^OPHIS_' >> {self.seen_env} || :
 case "$*" in
   "-m ophis.doctor --json") echo '{{"ok": true}}' ;;
   "-m ophis.setup"*) if [ -e {self.setup_flag} ]; then exit 1; fi ;;
@@ -593,13 +599,19 @@ echo Darwin
         self.assertEqual([p.name for p in self.prefix.iterdir()], ["precious"])
 
     def test_accepts_an_empty_directory_and_one_holding_only_src(self):
-        for contents in ((), ("src",)):
-            with self.subTest(contents=contents):
-                self.prefix.mkdir(exist_ok=True)
-                for name in contents:
-                    (self.prefix / name).mkdir(exist_ok=True)
-                out = self.install("--preflight-only")
-                self.assertEqual(out.returncode, 0, out.stdout)
+        self.prefix.mkdir()
+        out = self.install("--preflight-only")
+        self.assertEqual(out.returncode, 0, out.stdout)
+        # A `src` is the bootstrap's checkout only if it holds the installer.
+        (self.prefix / "src").mkdir()
+        (self.prefix / "src" / "notes.txt").write_text("mine")
+        out = self.install("--preflight-only")
+        self.assertFailed(out, "preflight", 10, "not-an-ophis-directory")
+        installer = self.prefix / "src" / "Tools" / "ophis" / "install.sh"
+        installer.parent.mkdir(parents=True)
+        installer.write_text("#!/bin/sh\n")
+        out = self.install("--preflight-only")
+        self.assertEqual(out.returncode, 0, out.stdout)
 
     def test_refuses_dangerous_prefixes(self):
         spaced = str(self.tmp_path / "a b")
@@ -838,6 +850,133 @@ chmod 755 "$last/bin/python"
     def test_help_documents_the_report_stage(self):
         out = self.run_script("install.sh", "--help")
         self.assertRegex(out.stdout, r"report.*60")
+
+    # ------------------------------------------- resume command, signals
+
+    def fix_of(self, out):
+        return re.search(r'fix="([^"]*)"$', self.last_line(out)).group(1)
+
+    def test_the_fix_after_a_failure_repeats_the_options_given(self):
+        self.build_flag.write_text("")
+        out = self.install("--no-model", "--jobs", "3", "--without-workbench")
+        self.assertFailed(out, "build", 20, "build-failed")
+        self.assertEqual(self.fix_of(out),
+                         f"sh {self.scripts_dir()}/install.sh --prefix {self.prefix} "
+                         "--no-model --without-workbench --jobs 3")
+
+    def test_the_fix_after_a_failure_keeps_the_model_file_and_the_path_line(self):
+        gguf = self.tmp_path / "m.gguf"
+        gguf.write_text("x")
+        shell = self.tmp_path / "rc"
+        self.build_flag.write_text("")
+        out = self.install("--model", str(gguf), "--add-to-path",
+                           "--shell-file", str(shell))
+        self.assertFailed(out, "build", 20, "build-failed")
+        fix = self.fix_of(out)
+        self.assertEqual(fix, f"sh {self.scripts_dir()}/install.sh --prefix {self.prefix} "
+                              f"--model {gguf} --add-to-path --shell-file {shell}")
+        # Running the fix, from another directory, finishes the same install.
+        self.build_flag.unlink()
+        elsewhere = self.tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        argv = shlex.split(fix)
+        self.assertEqual(argv[0], "sh")
+        out = self.run_script(argv[1], *argv[2:], cwd=elsewhere,
+                              env={"OPHIS_INSTALL_BUILD_CMD": str(self.build_cmd),
+                                   "OPHIS_INSTALL_MAKE_CMD": str(self.make_cmd)},
+                              path_dirs=self.machine())
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn(f"-m ophis.setup --from {gguf} --link", self.python_calls())
+        self.assertIn(f'export PATH="{self.prefix}/bin:$PATH"', shell.read_text())
+
+    def test_the_fix_names_the_installer_by_its_absolute_path_whatever_CDPATH_says(self):
+        decoy = self.tmp_path / "decoy"
+        (decoy / "Tools" / "ophis").mkdir(parents=True)
+        self.build_flag.write_text("")
+        home = self.tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        out = subprocess.run(
+            ["sh", "Tools/ophis/install.sh", "--prefix", str(self.prefix)],
+            cwd=self.fork, capture_output=True, text=True, timeout=60,
+            env={"PATH": os.pathsep.join([*map(str, self.machine()), "/usr/bin", "/bin"]),
+                 "HOME": str(home), "CDPATH": str(decoy),
+                 "OPHIS_INSTALL_BUILD_CMD": str(self.build_cmd),
+                 "OPHIS_INSTALL_MAKE_CMD": str(self.make_cmd)})
+        self.assertFailed(out, "build", 20, "build-failed")
+        self.assertEqual(self.fix_of(out),
+                         f"sh {self.fork}/Tools/ophis/install.sh --prefix {self.prefix}")
+
+    def test_a_model_path_with_unsafe_characters_is_refused(self):
+        gguf = self.tmp_path / "my model.gguf"
+        gguf.write_text("x")
+        out = self.install("--preflight-only", "--model", str(gguf))
+        self.assertFailed(out, "preflight", 10, "unsafe-model-path")
+
+    def test_an_interrupted_run_ends_with_the_failure_line_of_its_stage(self):
+        started = self.tmp_path / "build-started"
+        self.build_cmd.write_text(f"#!/bin/sh\n: > {started}\nsleep 30\n")
+        home = self.tmp_path / "home"
+        home.mkdir(exist_ok=True)
+        proc = subprocess.Popen(
+            ["sh", str(self.scripts_dir() / "install.sh"), "--prefix",
+             str(self.prefix), "--no-model"],
+            env={"PATH": os.pathsep.join([*map(str, self.machine()), "/usr/bin", "/bin"]),
+                 "HOME": str(home),
+                 "OPHIS_INSTALL_BUILD_CMD": str(self.build_cmd),
+                 "OPHIS_INSTALL_MAKE_CMD": str(self.make_cmd)},
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, start_new_session=True)
+        self.addCleanup(lambda: proc.poll() is not None
+                        or os.killpg(proc.pid, signal.SIGKILL))
+        deadline = time.monotonic() + 30
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists())
+        os.killpg(proc.pid, signal.SIGTERM)
+        stdout, stderr = proc.communicate(timeout=30)
+        out = subprocess.CompletedProcess(proc.args, proc.returncode, stdout, stderr)
+        self.assertFailed(out, "build", 20, "interrupted")
+        self.assertEqual(self.fix_of(out),
+                         f"sh {self.scripts_dir()}/install.sh --prefix {self.prefix} "
+                         "--no-model")
+        self.assertFalse((self.prefix / ".stamps" / "build").exists())
+        self.assertIn("reason=interrupted", (self.prefix / "install.log").read_text())
+
+    def test_inherited_ophis_runtime_variables_are_ignored_and_named(self):
+        runtime = {"OPHIS_MODELS_DIR": str(self.tmp_path / "models-elsewhere"),
+                   "OPHIS_SEALED": "1", "OPHIS_MODEL": str(self.tmp_path / "nope.gguf"),
+                   "OPHIS_LIVE_HEAL": "1", "OPHIS_SMART_ERRORS": "1",
+                   "OPHIS_WORKBENCH": "1", "OPHIS_DISABLE_WORKBENCH": "1",
+                   "OPHIS_PERSIST": "1", "OPHIS_BRAIN": "0"}
+        o, x = self.tmp_path / "o", self.tmp_path / "x"
+        o.mkdir()
+        x.mkdir()
+        kept = {"OPHIS_OPENSSL_PREFIX": str(o), "OPHIS_XZ_PREFIX": str(x)}
+        out = self.full_run(env={**runtime, **kept})
+        seen = self.seen_env.read_text()
+        notes = [l for l in out.stdout.splitlines() if "ignored" in l]
+        self.assertEqual(len(notes), 1, out.stdout)
+        for name in runtime:
+            with self.subTest(name=name):
+                self.assertNotIn(name + "=", seen)
+                self.assertIn(name, notes[0])
+        for name, value in kept.items():
+            self.assertIn(f"{name}={value}", seen)
+
+    def test_a_rejected_model_file_has_its_own_reason(self):
+        gguf = self.tmp_path / "m.gguf"
+        gguf.write_text("x")
+        self.setup_flag.write_text("")
+        out = self.install("--model", str(gguf))
+        self.assertFailed(out, "model", 40, "model-file-rejected")
+
+    def test_the_uv_fix_does_not_name_a_shared_temporary_directory(self):
+        uv = self.fake_bin("uv", "#!/bin/sh\nexit 1\n")
+        out = self.install(machine=[*self.machine(), uv])
+        self.assertFailed(out, "verify", 50, "uv-venv-failed")
+        self.assertEqual(self.fix_of(out),
+                         f"uv venv --python {self.prefix}/bin/ophis "
+                         f"{self.tmp_path}/ophis-venv")
 
 
 if __name__ == "__main__":

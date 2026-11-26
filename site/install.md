@@ -37,9 +37,17 @@ brew list --versions openssl@3 xz # expect two lines; if not: brew install opens
 - The install path may contain only the characters `A-Za-z0-9/._+@-`. A path
   with a space, a quote or a `$` is refused (`reason=unsafe-prefix`). The same
   rule applies to the shell file given to `--add-to-path`
-  (`reason=unsafe-shell-file`).
+  (`reason=unsafe-shell-file`) and to the file given to `--model`
+  (`reason=unsafe-model-path`).
 
 ## Install
+
+The install command runs for a long time: the build takes 5 to 15 minutes,
+and downloading the model takes longer than that on most connections. Run it
+in the background, or with a timeout of at least 30 minutes plus the download
+time. If your tool cut it off, there may be no final line: read
+`tail ~/.ophis/install.log`, then run the same command again; it resumes. A
+run stopped by Ctrl-C or a kill ends with `reason=interrupted`.
 
 Clone the release into `~/.ophis/src`, check the machine, then install:
 
@@ -87,12 +95,19 @@ Options (all optional; `~/.ophis/src/Tools/ophis/install.sh --help` lists them):
   same). The rest of this file assumes `~/.ophis`.
 - `--force-model`, `--without-workbench`, `--jobs N`: see `--help`.
 
-The build and install take about 5 to 15 minutes, depending on the Mac;
-downloading the 7.1 GB model adds time that depends on the connection. It never
-reads standard input, so it can run unattended. Everything it prints is also
-appended to `~/.ophis/install.log`. If it stops, run the same command again: it
-resumes after the last finished stage, and a download continues where it
-stopped.
+The installer never reads standard input, so it can run unattended.
+Everything it prints is also appended to `~/.ophis/install.log`. If it stops,
+run the same command again: it resumes after the last finished stage, and a
+download continues where it stopped. The `fix` of a failure that a rerun
+resolves is that command, with the installer's full path and the options you
+gave.
+
+The installer ignores the interpreter's own settings for its run:
+`OPHIS_MODEL`, `OPHIS_MODELS_DIR`, `OPHIS_SEALED`, `OPHIS_LIVE_HEAL`,
+`OPHIS_SMART_ERRORS`, `OPHIS_WORKBENCH`, `OPHIS_DISABLE_WORKBENCH`,
+`OPHIS_PERSIST` and `OPHIS_BRAIN` are unset, and one `note:` line names those
+that were set. So the model always goes into `~/.ophis`, and the checks run
+the interpreter as installed. `OPHIS_HOME` is still read.
 
 ## What success looks like
 
@@ -160,7 +175,9 @@ OPHIS-INSTALL FAILED stage=<name> reason=<short> fix="<command>"
 ```
 
 and the exit status names the stage. Run the `fix` command, then run the same
-install command again; it resumes. `stamp-failed`, at any of build, install,
+install command again; it resumes. `interrupted`, at any stage, means the run
+was stopped by a signal (Ctrl-C, a closed terminal, a tool's timeout); its
+`fix` is the same command, which resumes. `stamp-failed`, at any of build, install,
 model or verify, means the stage finished but its progress marker could not be
 written under `~/.ophis/.stamps`: make that directory writable
 (`chmod u+w ~/.ophis/.stamps`) or free disk space, and rerun. The full output is in
@@ -168,12 +185,12 @@ written under `~/.ophis/.stamps`: make that directory writable
 
 | Stage | Exit | Meaning | Reasons | What to do |
 |---|---|---|---|---|
-| `preflight` | 10 | The machine or the options are not right. Nothing was built. | `not-apple-silicon`, `missing-tools`, `low-disk`, `unsafe-prefix`, `not-an-ophis-directory`, `model-file-missing`, `unsafe-shell-file`, `bad-arguments`, `unwritable-prefix`, `preflight-failed` (more than one problem: each was printed above with its fix); from the bootstrap also `clone-failed`, `incomplete-checkout` | Run the `fix` command. `not-apple-silicon` has no fix: Ophis runs only on Apple silicon Macs. |
-| `build` | 20 | Compiling the interpreter or the engine failed. | `build-failed`, `stamp-failed` | Read the end of `~/.ophis/install.log`, fix the cause (often a missing tool or no network), and rerun. |
-| `install` | 30 | `make install` into `~/.ophis/python` failed, or `~/.ophis/bin`, the uninstaller or the install record could not be written. | `make-install-failed`, `bin-setup-failed`, `uninstaller-copy-failed`, `marker-write-failed`, `stamp-failed` | Rerun the same command. |
-| `model` | 40 | The model download or check failed. | `model-download-failed`, `stamp-failed` | Rerun: the download resumes. Or rerun with `--no-model` and fetch it later with `~/.ophis/bin/ophis -m ophis.setup`. |
-| `verify` | 50 | The installed interpreter does not pass its own checks. | `doctor-failed`, `uv-check-failed`, `uv-venv-failed`, `stamp-failed` | Run the `fix` command (`~/.ophis/bin/ophis -m ophis.doctor`) and read the `fail` line. The uv reasons appear only when `uv` is installed. |
-| `report` | 60 | The install itself succeeded, but the PATH line could not be written to the shell file (only with `--add-to-path`). | `shell-file-unwritable` | Make the shell file writable, or add the line yourself: `export PATH="$HOME/.ophis/bin:$PATH"`. |
+| `preflight` | 10 | The machine or the options are not right. Nothing was built. | `not-apple-silicon`, `missing-tools`, `low-disk`, `unsafe-prefix`, `not-an-ophis-directory`, `model-file-missing`, `unsafe-shell-file`, `unsafe-model-path`, `bad-arguments`, `unwritable-prefix`, `interrupted`, `preflight-failed` (more than one problem: each was printed above with its fix); from the bootstrap also `clone-failed`, `incomplete-checkout` | Run the `fix` command. `not-apple-silicon` has no fix: Ophis runs only on Apple silicon Macs. |
+| `build` | 20 | Compiling the interpreter or the engine failed. | `build-failed`, `stamp-failed`, `interrupted` | Read the end of `~/.ophis/install.log`, fix the cause (often a missing tool or no network), and rerun. |
+| `install` | 30 | `make install` into `~/.ophis/python` failed, or `~/.ophis/bin`, the uninstaller or the install record could not be written. | `make-install-failed`, `bin-setup-failed`, `uninstaller-copy-failed`, `marker-write-failed`, `stamp-failed`, `interrupted` | Rerun the same command. |
+| `model` | 40 | The model download or check failed, or the file given to `--model` was not accepted. | `model-download-failed`, `model-file-rejected`, `stamp-failed`, `interrupted` | `model-download-failed`: rerun, the download resumes. `model-file-rejected`: the lines above say why (not the expected model, or it could not be linked); its `fix` shows the reason again; give the right file, or rerun with `--no-model`. Either way, `--no-model` installs without it, and `~/.ophis/bin/ophis -m ophis.setup` fetches it later. |
+| `verify` | 50 | The installed interpreter does not pass its own checks. | `doctor-failed`, `uv-check-failed`, `uv-venv-failed`, `stamp-failed`, `interrupted` | Run the `fix` command (`~/.ophis/bin/ophis -m ophis.doctor`) and read the `fail` line. The uv reasons appear only when `uv` is installed. |
+| `report` | 60 | The install itself succeeded, but the PATH line could not be written to the shell file (only with `--add-to-path`). | `shell-file-unwritable`, `interrupted` | Make the shell file writable, or add the line yourself: `export PATH="$HOME/.ophis/bin:$PATH"`. |
 
 ## Configure
 

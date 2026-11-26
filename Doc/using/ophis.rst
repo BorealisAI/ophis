@@ -79,9 +79,13 @@ The same, through a bootstrap script that does the clone::
 
    curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
 
-``--preflight-only`` checks everything and changes nothing.  The script runs
-six stages (preflight, build, install, model, verify and report).  If it
-stops, it ends with one line, ``OPHIS-INSTALL FAILED stage=<name>
+``--preflight-only`` checks everything and changes nothing.  The install
+command runs for a long time (5 to 15 minutes for the build, and longer for
+the model download), so give it a long timeout or run it in the background; if
+it was cut off, read :file:`~/.ophis/install.log` and run the same command
+again.  The script runs six stages (preflight, build, install, model, verify
+and report).  If it stops, also after an interrupt (``reason=interrupted``),
+it ends with one line, ``OPHIS-INSTALL FAILED stage=<name>
 reason=<short> fix="<command>"``, and exits with a status that names the stage:
 10, 20, 30, 40, 50 or 60 in that order.  Run the ``fix`` command and the same
 install command again: it resumes after the last finished stage.  A successful
@@ -94,7 +98,10 @@ skipped>`` and exits with 0.  Everything it prints is also in
 ophis.setup``), ``--model FILE`` (link a GGUF file that you already have),
 ``--prefix DIR`` (install elsewhere; ``OPHIS_HOME`` does the same) and
 ``--add-to-path`` (append one tagged line to :file:`~/.zshrc`, or to the file
-named by ``--shell-file``).  The page https://OWNER.github.io/ophis/ is written
+named by ``--shell-file``).  The installer unsets the interpreter's own
+``OPHIS_*`` settings (such as :envvar:`OPHIS_MODELS_DIR` and
+:envvar:`OPHIS_SEALED`) for its run and names those that were set;
+``OPHIS_HOME`` is still read.  The page https://OWNER.github.io/ophis/ is written
 for people, and https://OWNER.github.io/ophis/install.md is the same
 instructions for a coding agent.
 

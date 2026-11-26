@@ -69,8 +69,10 @@
     <code>~/.ophis/src</code> and builds, installs and checks it under
     <code>~/.ophis</code>. It never uses <code>sudo</code>, never prompts, and
     writes nothing outside <code>~/.ophis</code>. It ends with a line that
-    starts with <code>OPHIS-INSTALL OK</code>. If it stops, run it again: it
-    resumes where it stopped.</p>
+    starts with <code>OPHIS-INSTALL OK</code>. It runs for a long time (minutes
+    to build, longer to download the model), so give it a long timeout or run
+    it in the background. If it stops, run it again: it resumes where it
+    stopped.</p>
     <p>To check the machine first and change nothing, or to install without
     the model, pass options after <code>sh -s --</code>:</p>
     <pre tabindex="0"><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --preflight-only
