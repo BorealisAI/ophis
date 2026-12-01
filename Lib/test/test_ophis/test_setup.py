@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The catalog, the downloader and `python -m ophis.setup`.
 
 Downloads come from a small HTTP server on 127.0.0.1 serving a made-up file;

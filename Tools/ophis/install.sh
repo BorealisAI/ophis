@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-only
 # Build, install and verify Ophis under one directory (default ~/.ophis).
 #
 #   install.sh [--prefix DIR] [--model FILE] [--no-model] [--force-model]

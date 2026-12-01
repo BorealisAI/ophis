@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The generalized resolve hook (M1): register one handler that the fork calls
 at a failing operation, with a FailureContext, and that can resolve the failure
 inline by supplying the value the operation should have produced.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Shared base class and helpers for the Ophis tests.
 
 `OphisTestCase` gives each test a clean volition engine, a temporary

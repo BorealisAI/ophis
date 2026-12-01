@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Static enumeration of every `posit` site in a module: the proof that
 posit sites are statically enumerable, which calls into a library are not.
 

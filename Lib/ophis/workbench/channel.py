@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The workbench channel: how a parked process talks to the tool that operates it.
 
 Nothing here listens. The tool (a separate program, which an agent launches)

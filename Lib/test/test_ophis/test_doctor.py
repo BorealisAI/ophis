@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """ophis.doctor: every check, the exit code, and the two output forms."""
 import io
 import json

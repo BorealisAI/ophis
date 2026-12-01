@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: LGPL-3.0-only
 # Build the Ophis CPython fork.
 #
 # Run from anywhere: the fork directory is this script's own ../.. .

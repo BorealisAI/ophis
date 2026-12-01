@@ -1,235 +1,103 @@
-This is Python version 3.14.7
+Ophis 0.7.0, on Python 3.14.7
 =============================
 
-.. image:: https://github.com/python/cpython/actions/workflows/build.yml/badge.svg?branch=main&event=push
-   :alt: CPython build status on GitHub Actions
-   :target: https://github.com/python/cpython/actions
+Ophis is a fork of CPython 3.14.7 whose runtime contains a small language
+model, Gemma-4-12B, running inside the Python process.  It adds a
+``posit "<intent>" given <context>`` expression, which asks the model for a
+value described in words, and a hook that lets the model resolve a failing
+operation in place, so the program continues.  Everything else is Python
+3.14.7.
 
-.. image:: https://dev.azure.com/python/cpython/_apis/build/status/Azure%20Pipelines%20CI?branchName=main
-   :alt: CPython build status on Azure DevOps
-   :target: https://dev.azure.com/python/cpython/_build/latest?definitionId=4&branchName=main
+.. code-block:: python
 
-.. image:: https://img.shields.io/badge/discourse-join_chat-brightgreen.svg
-   :alt: Python Discourse chat
-   :target: https://discuss.python.org/
+   names = ["Ada Lovelace", "Grace Hopper", "Alan Turing"]
 
+   # The annotation is the contract: the answer must be a list of strings.
+   surnames: list[str] = posit "the family name of each person" given names
 
-Copyright © 2001 Python Software Foundation.  All rights reserved.
+   print(surnames)
 
-See the end of this file for further copyright and license information.
+It is engineering research into what is possible, not a product.  The model
+can be wrong, and the check on the code it writes is not a sandbox.  Do not
+attach Ophis to a real application, and do not run code you do not trust with
+it.
 
-.. contents::
-
-General Information
--------------------
-
-- Website: https://www.python.org
-- Source code: https://github.com/python/cpython
-- Issue tracker: https://github.com/python/cpython/issues
-- Documentation: https://docs.python.org
-- Developer's Guide: https://devguide.python.org/
-
-Contributing to CPython
------------------------
-
-For more complete instructions on contributing to CPython development,
-see the `Developer Guide`_.
-
-.. _Developer Guide: https://devguide.python.org/
-
-Using Python
-------------
-
-Installable Python kits, and information about using Python, are available at
-`python.org`_.
-
-.. _python.org: https://www.python.org/
-
-Build Instructions
-------------------
-
-On Unix, Linux, BSD, macOS, and Cygwin::
-
-    ./configure
-    make
-    make test
-    sudo make install
-
-This will install Python as ``python3``.
-
-You can pass many options to the configure script; run ``./configure --help``
-to find out more.  On macOS case-insensitive file systems and on Cygwin,
-the executable is called ``python.exe``; elsewhere it's just ``python``.
-
-Building a complete Python installation requires the use of various
-additional third-party libraries, depending on your build platform and
-configure options.  Not all standard library modules are buildable or
-usable on all platforms.  Refer to the
-`Install dependencies <https://devguide.python.org/getting-started/setup-building.html#build-dependencies>`_
-section of the `Developer Guide`_ for current detailed information on
-dependencies for various Linux distributions and macOS.
-
-On macOS, there are additional configure and build options related
-to macOS framework and universal builds.  Refer to `Mac/README.rst
-<https://github.com/python/cpython/blob/main/Mac/README.rst>`_.
-
-On Windows, see `PCbuild/readme.txt
-<https://github.com/python/cpython/blob/main/PCbuild/readme.txt>`_.
-
-To build Windows installer, see `Tools/msi/README.txt
-<https://github.com/python/cpython/blob/main/Tools/msi/README.txt>`_.
-
-If you wish, you can create a subdirectory and invoke configure from there.
-For example::
-
-    mkdir debug
-    cd debug
-    ../configure --with-pydebug
-    make
-    make test
-
-(This will fail if you *also* built at the top-level directory.  You should do
-a ``make clean`` at the top-level first.)
-
-To get an optimized build of Python, ``configure --enable-optimizations``
-before you run ``make``.  This sets the default make targets up to enable
-Profile Guided Optimization (PGO) and may be used to auto-enable Link Time
-Optimization (LTO) on some platforms.  For more details, see the sections
-below.
-
-Profile Guided Optimization
-^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-PGO takes advantage of recent versions of the GCC or Clang compilers.  If used,
-either via ``configure --enable-optimizations`` or by manually running
-``make profile-opt`` regardless of configure flags, the optimized build
-process will perform the following steps:
-
-The entire Python directory is cleaned of temporary files that may have
-resulted from a previous compilation.
-
-An instrumented version of the interpreter is built, using suitable compiler
-flags for each flavor. Note that this is just an intermediary step.  The
-binary resulting from this step is not good for real-life workloads as it has
-profiling instructions embedded inside.
-
-After the instrumented interpreter is built, the Makefile will run a training
-workload.  This is necessary in order to profile the interpreter's execution.
-Note also that any output, both stdout and stderr, that may appear at this step
-is suppressed.
-
-The final step is to build the actual interpreter, using the information
-collected from the instrumented one.  The end result will be a Python binary
-that is optimized; suitable for distribution or production installation.
+Ophis is not endorsed by, or affiliated with, the Python Software Foundation.
 
 
-Link Time Optimization
-^^^^^^^^^^^^^^^^^^^^^^
-
-Enabled via configure's ``--with-lto`` flag.  LTO takes advantage of the
-ability of recent compiler toolchains to optimize across the otherwise
-arbitrary ``.o`` file boundary when building final executables or shared
-libraries for additional performance gains.
-
-
-What's New
-----------
-
-We have a comprehensive overview of the changes in the `What's New in Python
-3.14 <https://docs.python.org/3.14/whatsnew/3.14.html>`_ document.  For a more
-detailed change log, read `Misc/NEWS
-<https://github.com/python/cpython/tree/main/Misc/NEWS.d>`_, but a full
-accounting of changes can only be gleaned from the `commit history
-<https://github.com/python/cpython/commits/main>`_.
-
-If you want to install multiple versions of Python, see the section below
-entitled "Installing multiple versions".
-
-
-Documentation
--------------
-
-`Documentation for Python 3.14 <https://docs.python.org/3.14/>`_ is online,
-updated daily.
-
-It can also be downloaded in many formats for faster access.  The documentation
-is downloadable in HTML, EPUB, and reStructuredText formats; the latter version
-is primarily for documentation authors, translators, and people with special
-formatting requirements.
-
-For information about building Python's documentation, refer to `Doc/README.rst
-<https://github.com/python/cpython/blob/main/Doc/README.rst>`_.
-
-
-Testing
+Install
 -------
 
-To test the interpreter, type ``make test`` in the top-level directory.  The
-test set produces some output.  You can generally ignore the messages about
-skipped tests due to optional features which can't be imported.  If a message
-is printed about a failed test or a traceback or core dump is produced,
-something is wrong.
+Ophis is built from source on your machine.  It needs a Mac with Apple
+silicon, 12 GB of free disk and, to run the model, 16 GB of memory; nothing
+else has been tested.  One command builds it and puts it, with its model, in
+``~/.ophis``.  It never uses ``sudo`` and never asks a question::
 
-By default, tests are prevented from overusing resources like disk space and
-memory.  To enable these tests, run ``make buildbottest``.
+   curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
 
-If any tests fail, you can re-run the failing test(s) in verbose mode.  For
-example, if ``test_os`` and ``test_gdb`` failed, you can run::
+From a checkout, ``Tools/ophis/install.sh`` does the same.  To remove it,
+run ``~/.ophis/bin/ophis-uninstall --yes``.
 
-    make test TESTOPTS="-v test_os test_gdb"
-
-If the failure persists and appears to be a problem with Python rather than
-your environment, you can `file a bug report
-<https://github.com/python/cpython/issues>`_ and include relevant output from
-that command to show the issue.
-
-See `Running & Writing Tests <https://devguide.python.org/testing/run-write-tests.html>`_
-for more on running tests.
-
-Installing multiple versions
-----------------------------
-
-On Unix and Mac systems if you intend to install multiple versions of Python
-using the same installation prefix (``--prefix`` argument to the configure
-script) you must take care that your primary python executable is not
-overwritten by the installation of a different version.  All files and
-directories installed using ``make altinstall`` contain the major and minor
-version and can thus live side-by-side.  ``make install`` also creates
-``${prefix}/bin/python3`` which refers to ``${prefix}/bin/python3.X``.  If you
-intend to install multiple versions using the same prefix you must decide which
-version (if any) is your "primary" version.  Install that version using
-``make install``.  Install all other versions using ``make altinstall``.
-
-For example, if you want to install Python 2.7, 3.6, and 3.14 with 3.14 being the
-primary version, you would execute ``make install`` in your 3.14 build directory
-and ``make altinstall`` in the others.
+The page at https://OWNER.github.io/ophis/ covers installing, configuring,
+using it with uv, and removing it.  Coding agents should read
+https://OWNER.github.io/ophis/install.md, or ``site/install.md`` in a
+checkout.
 
 
-Release Schedule
+Where things are
 ----------------
 
-See `PEP 745 <https://peps.python.org/pep-0745/>`__ for Python 3.14 release details.
+``Doc/using/ophis.rst``
+   What is supported, installing, the model, configuration and deployment.
+
+``Doc/library/ophis.rst``
+   The ``ophis`` package: ``posit``, healing, the workbench.
+
+``Lib/ophis`` and ``Lib/test/test_ophis``
+   The package and its tests (``./python.exe -m test test_ophis``).
+
+``Tools/ophis``
+   The build, install and uninstall scripts.
+
+``site``
+   The public page.
 
 
-Copyright and License Information
----------------------------------
+Changes from CPython
+--------------------
+
+* The ``posit`` expression, a soft keyword, in the grammar and the parser.
+* A hook in the evaluation loop that is called when certain operations fail
+  and that can supply the value the operation should have produced.
+* Start-up options and two build options that control these.
+* A version identity that names Ophis: ``python -V`` prints
+  ``Python 3.14.7 (Ophis 0.7.0)``.
+* An extension module that runs a language model inside the process, and the
+  standard-library package ``ophis`` that uses it.
+* Documentation, install tooling and the public page.
+
+The file ``NOTICE`` has the full summary.  The branch ``v3.14.7-ophis`` starts
+at CPython's tag ``v3.14.7``, so ``git diff v3.14.7`` shows every change.
 
 
-Copyright © 2001 Python Software Foundation.  All rights reserved.
+Licence
+-------
 
-Copyright © 2000 BeOpen.com.  All rights reserved.
+Copyright (c) 2026-present, Royal Bank of Canada.
 
-Copyright © 1995-2001 Corporation for National Research Initiatives.  All
-rights reserved.
+Ophis is free software under the GNU Lesser General Public License, version 3
+only (``LGPL-3.0-only``).  The text is in ``COPYING.LESSER``, with the GNU
+General Public License it builds on in ``COPYING``.  It comes with no
+warranty.
 
-Copyright © 1991-1995 Stichting Mathematisch Centrum.  All rights reserved.
+Python, on which Ophis is built, is copyright the Python Software Foundation
+and is used under the Python Software Foundation License Version 2.  That
+licence and Python's copyright notices are kept whole in ``LICENSE-PYTHON``
+and go on applying to the parts that come from Python.  ``NOTICE`` says which
+terms cover what.
 
-See the `LICENSE <https://github.com/python/cpython/blob/main/LICENSE>`_ for
-information on the history of this software, terms & conditions for usage, and a
-DISCLAIMER OF ALL WARRANTIES.
+A program written in Ophis, or one that imports the ``ophis`` package, is not
+by that fact covered by Ophis's licence.
 
-This Python distribution contains *no* GNU General Public License (GPL) code,
-so it may be used in proprietary projects.  There are interfaces to some GNU
-code but these are entirely optional.
-
-All trademarks referenced herein are property of their respective holders.
+The model's weights are not part of this repository.  The installer downloads
+Gemma from where Google publishes it, under Google's own terms.

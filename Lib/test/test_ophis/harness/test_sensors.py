@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 import sys
 from ophis.harness.scope import RunScope
 from ophis.harness.sensors import make_sensor_tools

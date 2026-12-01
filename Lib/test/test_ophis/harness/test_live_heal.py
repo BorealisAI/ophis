@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Live healing on the resolve hook (M2): model-backed inline resolution."""
 import sys
 import threading

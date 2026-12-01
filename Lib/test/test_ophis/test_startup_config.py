@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The Ophis startup switches as interpreter configuration: PyConfig fields read
 from -X options and OPHIS_* variables, the read-only sys._ophis_config, the
 activation from the startup sequence, -E and -I, and how the library options

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.heal.source_edit import preview_rewrite, restore, rewrite_function, rotate_backups
 
 from test.test_ophis.support import OphisTestCase

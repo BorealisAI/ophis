@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Hardened resolve-hook contract for the Ophis CPython fork.
 
 Other tests show that the basic hook (`sys._ophis_set_resolve_hook`) can repair

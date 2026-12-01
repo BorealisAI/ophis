@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The mutating tools: swap (hot-swap through the gates), revert, rerun on the
 live arguments, persist to source through the heal path."""
 import importlib

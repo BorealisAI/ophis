@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 import json
 from dataclasses import dataclass
 

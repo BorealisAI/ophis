@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The model seam -- the ONLY module that knows the model's tool encoding.
 Everything else depends on ToolCall/FinalAnswer + the Model protocol."""
 from __future__ import annotations

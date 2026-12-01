@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Fork: a would-be-uncaught failure parks a failure session through the real
 resolve hook; resolve continues the program, decline raises, caught failures
 never park, and chain() falls through to a model handler."""

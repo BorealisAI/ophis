@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Append-only log of volition resolutions, with a record/replay mode.
 
 Every `posit` resolution is a *nondeterministic* event -- like `random()` or

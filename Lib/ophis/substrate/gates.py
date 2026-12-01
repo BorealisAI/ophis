@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Static safety gates every proposed patch passes before touching live code.
 
 The shadow-exec gate executes patch code against a shallow copy of the module's globals.

@@ -387,3 +387,25 @@ Not supported, and not tested
   code that the model writes is not a sandbox.
 * A subinterpreter with the startup switches: only the main interpreter is
   activated.
+
+.. _ophis-licence:
+
+Licence
+=======
+
+*Ophis distribution only.*  The distribution is free software under the GNU
+Lesser General Public License, version 3 only.  Its text is in the file
+:file:`COPYING.LESSER` at the top of the source tree, with the GNU General
+Public License that it builds on in :file:`COPYING`.
+
+Python, on which the distribution is built, stays under the Python Software
+Foundation License Version 2 (see :ref:`history-and-license`).  That licence is
+kept whole in :file:`LICENSE-PYTHON` and goes on applying to the parts that
+come from Python.  The file :file:`NOTICE` says which terms cover what and
+summarises the changes that were made to Python.  In an installed copy, the
+:func:`license` function shows all four texts.
+
+A program that is written for the distribution, or that imports :mod:`ophis`,
+is not by that fact covered by the distribution's licence.  The model's weights
+are not part of the distribution: the installer downloads them, and their
+publisher's terms cover them.

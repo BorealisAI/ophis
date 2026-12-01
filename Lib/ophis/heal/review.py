@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Review CLI for full self-healing.
 
 Persisted heals leave a `.brk` backup chain beside each source file and a log at

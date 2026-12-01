@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Versioned, reversible hot-swap of live functions. The ONLY mutation path.
 
 Limitation: supports module-level functions and simple methods only.

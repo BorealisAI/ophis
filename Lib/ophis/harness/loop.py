@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The agent controller: a bounded, code-governed turn loop. The loop owns
 control flow; the model supplies one judgment per turn (a tool call or the
 final answer)."""

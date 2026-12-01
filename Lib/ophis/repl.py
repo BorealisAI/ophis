@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Talk to a live process: run it, ask it what happened, approve its patches."""
 from __future__ import annotations
 

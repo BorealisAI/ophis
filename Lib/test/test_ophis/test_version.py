@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 import platform
 import subprocess
 import sys

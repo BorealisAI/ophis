@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Assemble each turn's messages within a token budget. The system message
 (goal + tools + memory) and the newest turn are inviolable; the oldest
 TOOL-result messages are dropped first when the transcript is too long."""

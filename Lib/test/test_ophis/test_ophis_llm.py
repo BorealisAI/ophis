@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Tests for the _ophis_llm engine module.
 
 The first group needs no weights.  The second (`requires_models`) loads the

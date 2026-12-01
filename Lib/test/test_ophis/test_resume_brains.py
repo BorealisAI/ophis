@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.brains.llm import LLMBrain, _safe_eval, _DECLINE
 from ophis.brains.rule import RuleBrain
 from ophis.events import ResumableFault

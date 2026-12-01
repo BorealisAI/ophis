@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """A minimal standard-library stand-in for the workbench tool: it creates the
 socket, accepts the parked process and speaks the channel's JSON lines."""
 import json

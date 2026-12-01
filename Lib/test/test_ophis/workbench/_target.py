@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """A real module the workbench tests hot-swap, re-run, and persist."""
 RATES = {"US": 0.07, "CA": 0.05}
 

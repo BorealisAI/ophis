@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Unit tests for ophis/introspect.py -- specifically `describe_contract`,
 which renders a posit's `contract` for the LLM prompt (see
 `ophis/brains/llm.py`'s `POSIT_SYSTEM`). Exercises the render side of

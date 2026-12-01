@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """python -m ophis.workbench run, and what `import ophis` does with and without the flag."""
 import os
 import subprocess

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 import sys
 from ophis.harness.model import ScriptedModel, ToolCall, FinalAnswer
 from ophis.harness.apps.repl_debugger import answer_question, stack_from

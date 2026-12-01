@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The LLM brain: an in-process model proposes patches from failure snapshots."""
 from __future__ import annotations
 

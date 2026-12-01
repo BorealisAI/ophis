@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Root-cause investigation across frames.
 
 The crash surfaces in one function but originates in another. This app runs

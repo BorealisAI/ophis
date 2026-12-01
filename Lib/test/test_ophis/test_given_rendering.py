@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """A `given` value must reach the posit brain whole enough to be useful.
 
 Motivating bug: every given value was snapshotted as repr()[:200], so a summary

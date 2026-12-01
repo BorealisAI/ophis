@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Entry points on stock Python: breakpoint() parks the caller through the
 channel; the failure handler's gating rules; what happens when nobody listens."""
 import io

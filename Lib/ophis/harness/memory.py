@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """In-process memory for the harness -- observations/resolutions recalled
 into context. MVP: a flat list with substring recall. Cross-run persistence
 is a named follow-on."""

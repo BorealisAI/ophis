@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The volition engine: the shared seam behind the fork's `posit` keyword
 (see `_keyword_resolver`) and this module's own tests.
 

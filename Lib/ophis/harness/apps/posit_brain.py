@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """HarnessPositBrain: resolve a `posit` by running the harness.
 
 An ordinary posit brain answers in one shot from the intent, the shapes, and

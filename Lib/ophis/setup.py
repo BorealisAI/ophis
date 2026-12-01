@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """One-time setup: put the model weights where Ophis looks for them.
 
     python -m ophis.setup                 download the recommended model

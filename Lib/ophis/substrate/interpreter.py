@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Bridges the fork's resume hook to the Brain: a failing name/attribute
 lookup becomes a ResumableFault, the brain answers or declines, and the
 interpreter resumes with the answer (or raises the original error).

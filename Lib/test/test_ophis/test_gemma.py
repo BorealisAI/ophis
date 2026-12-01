@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The Gemma prompt format.
 
 `gemma_prompts.json` holds prompts captured from the chat template inside the

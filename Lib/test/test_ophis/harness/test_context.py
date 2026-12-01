@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.harness.context import assemble
 
 from test.test_ophis.support import OphisTestCase

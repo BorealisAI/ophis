@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The capability seam: an Application = goal + its tools + a result-reader.
 The loop is generic; an application configures it and interprets the result."""
 from __future__ import annotations

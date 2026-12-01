@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """python -m ophis.workbench run script.py [args...]"""
 from __future__ import annotations
 

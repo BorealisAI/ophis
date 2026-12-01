@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The volition engine seam: _resolve_volition, the shared backend the `posit`
 keyword (V2 grammar) and these tests both call. Exercised here with a scripted
 brain -- no fork, no model."""

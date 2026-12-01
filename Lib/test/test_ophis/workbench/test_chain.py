@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """resolve.chain: the workbench handler runs ahead of the model handler and a
 decline falls through. Pure Python; the fork test exercises it via the hook."""
 from ophis.resolve import FailureContext, Resolve, chain

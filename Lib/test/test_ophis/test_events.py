@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.events import ResumableFault, capture_exception
 
 from test.test_ophis.support import OphisTestCase

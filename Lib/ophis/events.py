@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """What the brain sees: structured snapshots of failures in the live process."""
 from __future__ import annotations
 

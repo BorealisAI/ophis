@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.harness.tools import Tool, ToolRegistry
 from ophis.harness.model import ScriptedModel, ToolCall, FinalAnswer
 from ophis.harness.loop import run, Result

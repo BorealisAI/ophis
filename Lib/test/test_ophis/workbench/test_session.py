@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Session: the parked state machine and the read-only tools, exercised with a
 real worker thread parked in a real frame. No MCP here."""
 import threading

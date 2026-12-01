@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.brains.base import ProposePatch
 from ophis.substrate.gates import run_gates
 

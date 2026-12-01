@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: LGPL-3.0-only */
 /* _ophis_llm: a thin, model-agnostic wrapper over the llama.cpp C API.
 
    It knows nothing about prompt formats.  It can load a GGUF file, tokenize

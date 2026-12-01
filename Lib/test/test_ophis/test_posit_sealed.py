@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Static enumeration (`ophis/tools/posit_sites.py`) and sealed
 mode (`ophis/substrate/volition.py`'s `VolitionEngine(sealed=...)` /
 `OPHIS_SEALED`) -- the two internal-only powers (alongside V1/V2's frame

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.brains.rule import RuleBrain
 from ophis.repl import ReplContext, dispatch
 from ophis.substrate.mutation import PatchStore

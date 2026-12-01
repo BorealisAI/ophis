@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The brain contract. Brains DECIDE; the substrate APPLIES. Never the reverse."""
 from __future__ import annotations
 

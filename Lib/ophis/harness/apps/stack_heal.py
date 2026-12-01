@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Stack-aware, harness-based self-healing.
 
 On a crash, this runs in two phases. First the harness investigates across

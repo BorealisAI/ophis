@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 # Installs Ophis the way a user does (no model), checks it, and removes it.
 # Runs by hand and on a release tag; it is not part of every push.
 name: Ophis install

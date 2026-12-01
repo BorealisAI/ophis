@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-only
 # Ophis bootstrap: fetch the release source, then run its installer.
 #
 #   curl -fsSL https://OWNER.github.io/ophis/install.sh | sh

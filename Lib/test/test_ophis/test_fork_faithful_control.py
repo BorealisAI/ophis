@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Faithful-control proof for the Ophis CPython fork.
 
 The fork adds a repair-and-resolve hook to failing name/attribute lookups,

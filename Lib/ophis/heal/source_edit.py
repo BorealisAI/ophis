@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """File mechanics for persisting a verified heal to source. No policy here.
 
 Three operations: rotate the `.brk` backup chain for a file, rewrite a

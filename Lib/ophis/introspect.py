@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Shape/signature introspection for posit prompts.
 
 The volition engine used to hand a synthesizing brain opaque repr() VALUES

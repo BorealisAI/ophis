@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The `posit` / `given` soft keywords.
 
 The fork desugars the expression

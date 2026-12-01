@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Passive senses via sys.monitoring (PEP 669): call counts and raised exceptions.
 
 app_root is a plain substring matched against absolute code filenames — adequate for

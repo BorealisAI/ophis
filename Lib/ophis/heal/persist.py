@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Persist a verified heal to source. This is full self-healing.
 
 Ephemeral healing (the default) heals in memory only and leaves source

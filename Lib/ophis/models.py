@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Where the model weights are kept, which models there are, and how they are
 fetched.
 

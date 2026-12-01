@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Cross-process: the workbench in a SEPARATE process started with
 OPHIS_WORKBENCH=1 (the way an agent actually uses it), operated through the
 channel by a minimal test client. This is the case the in-process tests cannot

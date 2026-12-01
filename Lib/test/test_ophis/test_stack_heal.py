@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Stack-aware healing with a scripted model: the crash is in one function but
 the fix is applied to the causing function, and the heal is verified by re-run.
 No weights, no source persistence (persist=False)."""

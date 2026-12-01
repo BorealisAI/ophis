@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The install tooling's shell scripts, run as subprocesses.
 
 Each script runs under a minimal environment (PATH made of the test's fake

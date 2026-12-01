@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: LGPL-3.0-only */
 #ifndef Py_OPHIS_VERSION_H
 #define Py_OPHIS_VERSION_H
 

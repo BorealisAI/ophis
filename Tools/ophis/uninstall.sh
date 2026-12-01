@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-only
 # Remove an Ophis installation made by install.sh.
 #
 #   uninstall.sh [--prefix DIR] [--dry-run] [--yes] [--keep-model] [--purge]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """First-class tools: a Tool is a described Python fn the model can call.
 No model and no live-state knowledge here -- pure call/validate/wrap."""
 from __future__ import annotations

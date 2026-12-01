@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """In-process GGUF inference. The model weights live in this process's memory."""
 from __future__ import annotations
 

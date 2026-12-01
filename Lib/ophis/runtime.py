@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Central control surface for the runtime.
 
 Every capability is controlled the same way:

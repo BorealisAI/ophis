@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """repl-debugger: ask a question about the running process; the harness
 investigates the given live frames with sensor tools and answers. A debugger
 you talk to."""

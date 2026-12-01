@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.harness.memory import Memory
 
 from test.test_ophis.support import OphisTestCase

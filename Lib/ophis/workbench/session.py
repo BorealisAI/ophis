@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The parked session: what the workbench operates on.
 
 An entry point (breakpoint() or a would-be-uncaught failure) opens a Session

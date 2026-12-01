@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The resumable substrate — bridges the fork's resume hook to the Brain.
 
 ophis.substrate.interpreter.ResumableSubstrate installs a Python-level hook

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 from ophis.harness.apps.root_cause import diagnose
 from ophis.harness.model import ScriptedModel, ToolCall, FinalAnswer
 

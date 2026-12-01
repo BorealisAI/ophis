@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """smart-errors: on an exception, the harness investigates the live frames
 with sensor tools and explains what happened in plain language."""
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The ergonomic resolve layer (ophis/resolve.py) over the fork's generalized
 resolve hook (M1). The stock-safe tests exercise the trampoline and wrappers
 directly; the fork tests drive the real hook through resolve.using()."""

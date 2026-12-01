@@ -1,10 +1,11 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-only
 # Put the real public address into the files that carry the placeholder.
 #
 #   set-public-address.sh [--root DIR] OWNER [REPO]
 #
-# Until the project has a public home, the site, the reference page, the tooling
-# README and the two Ophis workflows say `OWNER` where the GitHub account goes:
+# Until the project has a public home, the site, the top-level README, the
+# reference page, the tooling README and the two Ophis workflows say `OWNER` where the GitHub account goes:
 #
 #   https://github.com/OWNER/ophis       https://OWNER.github.io/ophis
 #   https://github.com/OWNER/EXAMPLES
@@ -90,6 +91,7 @@ process() {
 }
 
 for f in "$root"/site/* \
+         "$root/README.rst" \
          "$root/Doc/using/ophis.rst" \
          "$root/Tools/ophis/README.md" \
          "$root/.github/workflows/ophis-install.yml" \

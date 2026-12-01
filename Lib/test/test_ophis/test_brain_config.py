@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """`breakpoint()`-style brain configuration for `posit`.
 
 Mirrors Python's own `breakpoint()` / `sys.breakpointhook` / `PYTHONBREAKPOINT`

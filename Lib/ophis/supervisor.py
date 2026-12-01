@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The baseline healing loop: catch at the boundary, ask the brain, gate, patch, re-run.
 This IS the library-level ceiling that the fork's in-place resolution is measured against — re-run
 healing is lossy by construction (side effects replay; in-flight state is gone)."""

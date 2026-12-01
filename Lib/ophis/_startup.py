@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Startup activation of the Ophis switches (private).
 
 The interpreter calls `activate()` once, from the main interpreter's

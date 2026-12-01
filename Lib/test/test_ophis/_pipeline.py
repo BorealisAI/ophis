@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """A tiny, healthy orders pipeline — the guinea pig for sensing and the REPL."""
 
 ORDERS = [

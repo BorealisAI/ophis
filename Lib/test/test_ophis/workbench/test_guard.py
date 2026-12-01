@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The guard: one function decides whether the workbench may be used, and every
 way into parking passes it. Environment, -X option, -E and -I, precedence, the
 two audit events (seen and vetoed), and that nothing parks around the guard."""

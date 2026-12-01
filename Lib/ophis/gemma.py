@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The Gemma prompt format, written by hand.
 
 `render_prompt` turns a chat conversation (and, optionally, tool declarations)

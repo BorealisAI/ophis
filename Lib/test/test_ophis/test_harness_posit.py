@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """HarnessPositBrain resolves a posit by running the harness with a scripted
 model. Exercises the engine's bind_scope hook and the investigate-then-resolve
 path on stock Python via the _resolve_volition seam (no fork, no weights)."""

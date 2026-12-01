@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The loop's transcript budget must fit the model's real context window.
 
 Motivating gap: the default budget was 32,000 tokens while Gemma was loaded

@@ -1,0 +1,75 @@
+Ophis
+=====
+
+Ophis is a fork of CPython 3.14.7.
+
+Copyright (c) 2026-present, Royal Bank of Canada
+
+Ophis is free software: you can redistribute it and/or modify it under the
+terms of the GNU Lesser General Public License, version 3, as published by the
+Free Software Foundation (SPDX identifier: LGPL-3.0-only).
+
+Ophis is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE.  See the GNU Lesser General Public License for more
+details.
+
+The licence texts are in this distribution:
+
+  COPYING.LESSER    the GNU Lesser General Public License, version 3
+  COPYING           the GNU General Public License, version 3, which the
+                    Lesser licence builds on
+  LICENSE-PYTHON    the licence of Python, on which Ophis is built
+
+
+Which terms cover what
+----------------------
+
+Ophis as a whole, and everything in it that is not in Python 3.14.7 (the files
+that Ophis added and the changes that Ophis made to Python's own files), is
+under the GNU Lesser General Public License, version 3.
+
+Python itself is
+
+  Copyright (c) 2001 Python Software Foundation; All Rights Reserved
+
+and is used here under the Python Software Foundation License Version 2 and
+the earlier licences that come with it.  LICENSE-PYTHON holds them in full and
+unchanged, with Python's own history and copyright notices.  Those terms go on
+applying to the parts of this distribution that come from Python, and nothing
+here limits what they allow.  The third-party code that Python bundles keeps
+the notices it carries in its own files.
+
+A program that is written in Ophis, or that imports the `ophis` package, is not
+by that fact covered by these terms.
+
+The name "Python" and the Python logos are trademarks of the Python Software
+Foundation.  Ophis is not endorsed by, or affiliated with, the Python Software
+Foundation.
+
+Ophis does not contain the language model it runs.  The installer downloads
+the model's weights (Gemma) from where Google publishes them, and Google's own
+terms cover them.  The engine that runs the model, llama.cpp, is fetched and
+compiled when Ophis is built, and is under the MIT licence.
+
+
+Summary of the changes made to Python
+-------------------------------------
+
+Python's licence asks for a brief summary of the changes made to Python.
+Ophis makes these changes to CPython 3.14.7:
+
+* The `posit` expression, a soft keyword, in the grammar and the parser.
+* A hook in the evaluation loop that is called when certain operations fail
+  and that can supply the value the operation should have produced, with the
+  `sys` functions that install it.
+* Start-up options (`-X` options and environment variables) and two build
+  options that control these.
+* The version identity: `python -V`, `sys.version`,
+  `sys.implementation.ophis_version` and the bytecode cache tag name Ophis.
+* An extension module, `_ophis_llm`, that runs a language model inside the
+  Python process.
+* The standard-library package `ophis`, with its tests in `test.test_ophis`.
+* Documentation of all of the above, the install tooling in `Tools/ophis`,
+  the public page in `site`, two workflows, and this notice and the README.
+* Python's `LICENSE` file is renamed `LICENSE-PYTHON`; its text is unchanged.

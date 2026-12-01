@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The public page in site/, held to the scripts it describes.
 
 The page and install.md are read by people and by coding agents, who run the
@@ -569,7 +570,8 @@ class PublishingTests(OphisTestCase):
     """The reference pages, the workflows and set-public-address.sh."""
 
     # Every file the script may change, relative to the fork root.
-    COPIED = ("site", "Doc/using/ophis.rst", "Tools/ophis/README.md",
+    COPIED = ("site", "README.rst", "Doc/using/ophis.rst",
+              "Tools/ophis/README.md",
               ".github/workflows/ophis-install.yml",
               ".github/workflows/ophis-pages.yml")
 

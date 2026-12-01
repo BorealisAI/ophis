@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Live healing on the resolve hook (M2): a model-backed handler that, at a
 failing operation, asks the model for the value the operation should have
 produced and continues the current call inline. No re-run, no replayed side

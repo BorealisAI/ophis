@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 __version__ = "0.7.0"
 
 # Importing ophis registers the posit resolver. This is a cheap, fork-only,

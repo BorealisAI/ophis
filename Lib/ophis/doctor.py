@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """A read-only health check for an Ophis installation.
 
     python -m ophis.doctor                text report, exit 1 if a check fails

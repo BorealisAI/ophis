@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The core sensor tools -- the model's senses over live state, bound to a
 RunScope. Read-only; `run_check` reuses the posit-style AST safety posture
 (no dunder/import/call-to-arbitrary escape) but is a habit-catcher, not a

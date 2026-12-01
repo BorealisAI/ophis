@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Deterministic control brain: wrap the failing body, return None on any error.
 Exists so experiments can separate 'the substrate works' from 'the model is smart'."""
 from __future__ import annotations

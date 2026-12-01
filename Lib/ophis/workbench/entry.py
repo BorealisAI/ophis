@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """How a process gets parked, and how the workbench is switched on.
 
 Breakpoint: sys.breakpointhook -> breakpointhook(), so a plain breakpoint()

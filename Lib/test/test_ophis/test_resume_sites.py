@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Resolve-hook coverage of LOAD_NAME and LOAD_ATTR.
 
 `test_resume_capi` pins the hook contract at LOAD_GLOBAL. This file pins down the

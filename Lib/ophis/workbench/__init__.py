@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """The workbench: an outside operator (an agent, or a person) answering for a
 live Ophis process that is parked at a breakpoint or at a failing operation.
 

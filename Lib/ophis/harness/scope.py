@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Per-run table of the frames/objects tools may reference by id."""
 from __future__ import annotations
 

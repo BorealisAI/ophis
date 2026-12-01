@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Full self-healing: persist a verified in-memory heal back to source, behind a
 flag, with a .brk backup chain and a review CLI (`python -m ophis.heal.review`)."""
 from ophis.heal.persist import (

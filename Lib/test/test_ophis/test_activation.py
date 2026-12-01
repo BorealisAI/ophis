@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-only
 """Interpreter/env-driven activation on the fork: posit self-bootstraps its
 resolver (no import), OPHIS_SMART_ERRORS installs the excepthook at startup
 (no code), and OPHIS_LIVE_HEAL installs a process-wide resolve handler that heals
