@@ -3,7 +3,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the licenses found in the
-# COPYING.LESSER and LICENSE-PYTHON files in the root directory of this
+# LICENSE and LICENSE-PYTHON files in the root directory of this
 # source tree.
 # ############################################################################
 # Code is based on CPython 3.14.7 (https://github.com/python/cpython) by the
@@ -2857,8 +2857,8 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 	$(INSTALL_DATA) `cat pybuilddir.txt`/_sysconfig_vars_$(ABIFLAGS)_$(MACHDEP)_$(MULTIARCH).json $(DESTDIR)$(LIBDEST); \
 	$(INSTALL_DATA) `cat pybuilddir.txt`/build-details.json $(DESTDIR)$(LIBDEST); \
 	@ # Ophis: license() shows the notice and every licence text.
-	cat $(srcdir)/NOTICE $(srcdir)/COPYING.LESSER \
-		$(srcdir)/COPYING $(srcdir)/LICENSE-PYTHON \
+	cat $(srcdir)/NOTICE $(srcdir)/LICENSE \
+		$(srcdir)/LICENSE.GPL $(srcdir)/LICENSE-PYTHON \
 		> $(DESTDIR)$(LIBDEST)/LICENSE.txt
 	chmod $(FILEMODE) $(DESTDIR)$(LIBDEST)/LICENSE.txt
 	@ # If app store compliance has been configured, apply the patch to the

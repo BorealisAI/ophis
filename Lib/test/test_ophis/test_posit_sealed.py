@@ -2,7 +2,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the license found in the
-# COPYING.LESSER file in the root directory of this source tree.
+# LICENSE file in the root directory of this source tree.
 #
 # SPDX-License-Identifier: LGPL-3.0-only
 """Static enumeration (`ophis/tools/posit_sites.py`) and sealed
@@ -217,6 +217,20 @@ class PositSealedTests(OphisTestCase):
             print(json.dumps({"count": len(sites)}))
         ''')
         self.assertEqual(payload(result)["count"], 0)
+
+    def test_walker_reads_a_file_and_names_it_in_a_syntax_error(self):
+        from ophis.tools.posit_sites import find_posit_sites_in_file
+        path = self.tmp_path / "decide.py"
+        path.write_text('limit = 3\nchoice: int = posit "a fair limit" given limit\n',
+                        encoding="utf-8")
+        sites = find_posit_sites_in_file(path)
+        self.assertEqual([(s.lineno, s.intent, s.given_names, s.has_contract)
+                          for s in sites],
+                         [(2, "a fair limit", ("limit",), True)])
+        path.write_text("x = (\n", encoding="utf-8")
+        with self.assertRaises(SyntaxError) as caught:
+            find_posit_sites_in_file(str(path))
+        self.assertEqual(caught.exception.filename, str(path))
 
 
     # ===========================================================================

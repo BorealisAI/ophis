@@ -335,8 +335,8 @@ Licence
 Copyright (c) 2026-present, Royal Bank of Canada.
 
 Ophis is free software under the GNU Lesser General Public License, version 3
-only (``LGPL-3.0-only``).  The text is in ``COPYING.LESSER``, with the GNU
-General Public License it builds on in ``COPYING``.  It comes with no
+only (``LGPL-3.0-only``).  The text is in ``LICENSE``, with the GNU General
+Public License it builds on in ``LICENSE.GPL``.  It comes with no
 warranty.
 
 Python, on which Ophis is built, is copyright the Python Software Foundation

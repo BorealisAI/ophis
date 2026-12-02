@@ -4,7 +4,7 @@
  * All rights reserved.
  *
  * This source code is licensed under the licenses found in the
- * COPYING.LESSER and LICENSE-PYTHON files in the root directory of this
+ * LICENSE and LICENSE-PYTHON files in the root directory of this
  * source tree.
  * ############################################################################
  * Code is based on CPython 3.14.7 (https://github.com/python/cpython) by the

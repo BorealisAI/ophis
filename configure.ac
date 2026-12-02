@@ -3,7 +3,7 @@ dnl Copyright (c) 2001-present, Python Software Foundation.
 dnl All rights reserved.
 dnl
 dnl This source code is licensed under the licenses found in the
-dnl COPYING.LESSER and LICENSE-PYTHON files in the root directory of this
+dnl LICENSE and LICENSE-PYTHON files in the root directory of this
 dnl source tree.
 dnl ############################################################################
 dnl Code is based on CPython 3.14.7 (https://github.com/python/cpython) by the

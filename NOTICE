@@ -23,8 +23,8 @@ them would be lost when they are generated again; this notice covers them.
 
 The licence texts are in this distribution:
 
-  COPYING.LESSER    the GNU Lesser General Public License, version 3
-  COPYING           the GNU General Public License, version 3, which the
+  LICENSE           the GNU Lesser General Public License, version 3
+  LICENSE.GPL       the GNU General Public License, version 3, which the
                     Lesser licence builds on
   LICENSE-PYTHON    the licence of Python, on which Ophis is built
 

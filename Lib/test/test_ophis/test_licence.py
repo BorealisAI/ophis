@@ -2,7 +2,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the license found in the
-# COPYING.LESSER file in the root directory of this source tree.
+# LICENSE file in the root directory of this source tree.
 #
 # SPDX-License-Identifier: LGPL-3.0-only
 """The licence of the distribution, as the tree states it.
@@ -26,15 +26,14 @@ SPDX = "SPDX-License-Identifier: LGPL-3.0-only"
 # The texts as the Free Software Foundation publishes them
 # (https://www.gnu.org/licenses/gpl-3.0.txt and lgpl-3.0.txt).
 SHA256 = {
-    "COPYING": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
-    "COPYING.LESSER": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
+    "LICENSE.GPL": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "LICENSE": "e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118",
 }
 
 # Files that Ophis added and that cannot carry a comment, or that are data
 # whose every byte is read by something else.
 NO_HEADER = {
     "Lib/test/test_ophis/gemma_prompts.json",   # JSON has no comments
-    "Tools/ophis/requirements.txt",             # pinned hashes, read by pip
     "site/llms.txt",                            # an index read by agents
 }
 # Prose: covered by the README and NOTICE, not by a header in each file.
@@ -42,7 +41,7 @@ PROSE = (".md", ".rst")
 
 OWN_HEADER = ("Copyright (c) 2026-present, Royal Bank of Canada.",
               "All rights reserved.",
-              "COPYING.LESSER file in the root directory of this source tree.",
+              "LICENSE file in the root directory of this source tree.",
               SPDX)
 
 # Python's own files that Ophis changed by hand: they name both owners.
@@ -98,12 +97,13 @@ class LicenceTests(OphisTestCase):
                      "Python Software Foundation; All Rights Reserved"):
             with self.subTest(part=part):
                 self.assertIn(part, text)
-        # A file called LICENSE would be read as the licence of the whole.
-        self.assertFalse((self.fork / "LICENSE").exists())
+        # LICENSE is the licence of the whole, the LGPL; Python's is beside it.
+        self.assertNotIn("PYTHON SOFTWARE FOUNDATION",
+                         self.read("LICENSE"))
 
     def test_notice_says_which_terms_cover_what(self):
         text = self.prose("NOTICE")
-        for part in ("LGPL-3.0-only", "COPYING.LESSER", "COPYING",
+        for part in ("LGPL-3.0-only", "LICENSE ", "LICENSE.GPL",
                      "LICENSE-PYTHON", "Python Software Foundation",
                      "Copyright (c) 2026-present, Royal Bank of Canada",
                      "Summary of the changes made to Python"):
@@ -125,7 +125,7 @@ class LicenceTests(OphisTestCase):
         return [name for name in out.stdout.split("\n") if name]
 
     def test_every_file_ophis_added_names_its_owner_and_licence(self):
-        licence_files = {"COPYING", "COPYING.LESSER", "LICENSE-PYTHON", "NOTICE"}
+        licence_files = {"LICENSE", "LICENSE.GPL", "LICENSE-PYTHON", "NOTICE"}
         checked = 0
         for name in self.added_files():
             path = self.fork / name
@@ -150,7 +150,7 @@ class LicenceTests(OphisTestCase):
                                 for line in lines)
                 for part in ("Copyright (c) 2026-present, Royal Bank of Canada.",
                              "Copyright (c) 2001-present, Python Software Foundation.",
-                             "COPYING.LESSER and LICENSE-PYTHON",
+                             "LICENSE and LICENSE-PYTHON",
                              "Code is based on CPython 3.14.7",
                              "Python Software Foundation License Version 2",
                              "https://docs.python.org/3.14/license.html"):
@@ -183,7 +183,7 @@ class LicenceTests(OphisTestCase):
         for part in ("fork of CPython 3.14.7",
                      "GNU Lesser General Public License",
                      "version 3 only",
-                     "COPYING.LESSER", "LICENSE-PYTHON", "NOTICE",
+                     "``LICENSE``", "``LICENSE.GPL``", "LICENSE-PYTHON", "NOTICE",
                      "Python Software Foundation",
                      "Changes from CPython"):
             with self.subTest(part=part):
@@ -202,9 +202,8 @@ class LicenceTests(OphisTestCase):
                           text, re.S)
         self.assertIsNotNone(match, "no rule writing LICENSE.txt")
         sources = match.group(1).replace("\\\n", " ").split()
-        self.assertEqual(sources, ["$(srcdir)/NOTICE", "$(srcdir)/COPYING.LESSER",
-                                   "$(srcdir)/COPYING", "$(srcdir)/LICENSE-PYTHON"])
-        self.assertNotIn("$(srcdir)/LICENSE ", text)
+        self.assertEqual(sources, ["$(srcdir)/NOTICE", "$(srcdir)/LICENSE",
+                                   "$(srcdir)/LICENSE.GPL", "$(srcdir)/LICENSE-PYTHON"])
 
     def test_using_doc_has_a_licence_section(self):
         text = self.prose("Doc/using/ophis.rst")

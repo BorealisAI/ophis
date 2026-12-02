@@ -395,8 +395,8 @@ Licence
 
 *Ophis distribution only.*  The distribution is free software under the GNU
 Lesser General Public License, version 3 only.  Its text is in the file
-:file:`COPYING.LESSER` at the top of the source tree, with the GNU General
-Public License that it builds on in :file:`COPYING`.
+:file:`LICENSE` at the top of the source tree, with the GNU General
+Public License that it builds on in :file:`LICENSE.GPL`.
 
 Python, on which the distribution is built, stays under the Python Software
 Foundation License Version 2 (see :ref:`history-and-license`).  That licence is

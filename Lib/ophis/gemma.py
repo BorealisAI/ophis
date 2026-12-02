@@ -2,7 +2,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the license found in the
-# COPYING.LESSER file in the root directory of this source tree.
+# LICENSE file in the root directory of this source tree.
 #
 # SPDX-License-Identifier: LGPL-3.0-only
 """The Gemma prompt format, written by hand.

@@ -1,5 +1,0 @@
-# The library needs no third-party package, at build time or at run time: the
-# model engine and the prompt format are part of the fork itself, and the
-# workbench is standard library only.
-# Needed only for the lab tests in the examples repository, not for test_ophis:
-pytest>=8

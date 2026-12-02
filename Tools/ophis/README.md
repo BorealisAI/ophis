@@ -240,10 +240,7 @@ Under `-E` and `-I` the workbench's variables (`OPHIS_WORKBENCH` and
 ## Packages
 
 Nothing the library does needs a pip package, at build time (apart from CMake,
-above) or at run time. `requirements.txt` lists only `pytest`, which the lab
-tests in the examples repository use:
-
-    ./python.exe -m pip install -r Tools/ophis/requirements.txt
+above) or at run time. The tests in `test_ophis` use only `unittest`.
 
 ## Tests
 
