@@ -8,6 +8,37 @@ value described in words, and a hook that lets the model resolve a failing
 operation in place, so the program continues.  Everything else is Python
 3.14.7.
 
+
+What-if engineering
+-------------------
+
+Ophis is an experiment.  The question is: *what if a language model were part of a language's runtime, as ordinary
+as the garbage collector?*  The way to find out was to build it and look.
+
+**Ophis makes no claim of being usable.**  It is here to be read and played
+with, and for nothing that matters.  It makes no claim of correctness, reliability,
+safety or speed.  The model is small, it is slow next to ordinary code, and it
+is often wrong.  The check on the code it writes is not a sandbox.  Do not
+attach Ophis to a real application, and do not run code you do not trust with
+it.
+
+The examples below are real: each one was run, and what it printed is quoted.
+They were also chosen because they worked.  Close variants of them fail.  A
+search over plain numbers, without a description of how each trial went, got
+stuck on most runs.  A request to rewrite dates in a standard format failed
+every time, because the model reached for a library that the check forbids.
+
+What Ophis offers is a glimpse.  Small language models are getting better, and
+they can be made more precise or specialised for one task.  As that happens,
+uses like the ones below could mature into something usable.  They are not
+there today, and nothing here says when or whether they will be.
+
+Ophis is not endorsed by, or affiliated with, the Python Software Foundation.
+
+
+A ``posit``
+-----------
+
 .. code-block:: python
 
    def train(learning_rate):
@@ -40,13 +71,6 @@ experiment.  On three runs out of four it printed::
 and on the fourth it took one more trial (``0.0005``, then ``0.002``).  An
 answer that does not fit the annotation is rejected and the ``posit`` raises
 an exception; there is no fallback value.
-
-It is engineering research into what is possible, not a product.  The model
-can be wrong, and the check on the code it writes is not a sandbox.  Do not
-attach Ophis to a real application, and do not run code you do not trust with
-it.
-
-Ophis is not endorsed by, or affiliated with, the Python Software Foundation.
 
 
 What else it does
@@ -91,10 +115,66 @@ traceback was followed by::
    `sum(scores) / len(scores)`. Because the list `scores` is empty (`[]`), its
    length is `0`, leading to a `ZeroDivisionError`.
 
-**The workbench.**  A process that is parked at a breakpoint or at a failure
-can be answered by an operator outside it.  **Sealing.**  With
-``OPHIS_SEALED=1`` no ``posit`` asks the model, for running where that must not
-happen.  Both are described in ``Doc/using/ophis.rst``.
+**The workbench.**  With ``-X ophis_workbench``, a failing operation that
+nothing would catch does not end the program.  The program *parks*: it
+connects to an operator outside it, a person or an agent, who can read the
+live frames, evaluate expressions in them, replace functions, and release the
+program with a value for the operation that failed.  No model is involved.
+
+.. code-block:: python
+
+   # app.py
+   prices = {"apple": 3, "pear": 2}
+
+   def total(basket):
+       amount = 0
+       for item in basket:
+           amount += prices[item]        # "kiwi" has no price
+       return amount
+
+   print(total(["apple", "kiwi", "pear"]))
+
+The operator's side is a separate program that listens on a Unix socket.  Ophis
+does not ship one; this is a whole one:
+
+.. code-block:: python
+
+   # tool.py
+   import json, os, socket
+
+   os.makedirs(".ophis", mode=0o700, exist_ok=True)
+   server = socket.socket(socket.AF_UNIX)
+   server.bind(".ophis/workbench.sock")
+   os.chmod(".ophis/workbench.sock", 0o600)
+   server.listen()
+   conn, _ = server.accept()                 # the program connects when it parks
+   channel = conn.makefile("rw")
+
+   def ask(op, **args):
+       channel.write(json.dumps({"id": 1, "op": op, "args": args}) + "\n")
+       channel.flush()
+       return json.loads(channel.readline())["result"]
+
+   hello = json.loads(channel.readline())
+   print("parked:", hello["kind"], "in", hello["qualname"], "line", hello["line"])
+   print("item is", ask("evaluate", frame_index=0, expr="item")["value"])
+   print("amount is", ask("evaluate", frame_index=0, expr="amount")["value"])
+   ask("finish", action="resolve", value="4")    # a kiwi costs 4; carry on
+   os.unlink(".ophis/workbench.sock")
+
+Start ``ophis tool.py`` in one terminal and ``ophis -X ophis_workbench
+app.py`` in another, in the same directory.  The tool printed::
+
+   parked: failure in total line 6
+   item is 'kiwi'
+   amount is 3
+
+and the program, released with ``4`` for the missing price, printed ``9``.
+With no tool listening, the program stops with ``KeyError: 'kiwi'`` as Python
+does.
+
+**Sealing.**  With ``OPHIS_SEALED=1`` no ``posit`` asks the model, for running
+where that must not happen.  It is described in ``Doc/using/ophis.rst``.
 
 What the model prints differs from run to run.  The outputs above are what one
 machine printed.
