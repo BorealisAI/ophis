@@ -180,6 +180,100 @@ What the model prints differs from run to run.  The outputs above are what one
 machine printed.
 
 
+Why inside the runtime
+----------------------
+
+A model can already help with a running program from outside it: an agent
+reads the logs and the source, or drives a debugger.  Ophis asks what changes
+when the model is on the inside, called by the interpreter itself at the point
+where the program needs a value or an operation has just failed.
+
+The **runtime harness** is the name used here for the arrangement that makes
+that possible.  An agent harness surrounds a model with tools, so that the
+model can act on the world.  A runtime harness surrounds a *running program*,
+so that a model can take part in its execution.  It has four parts:
+
+* two places where the interpreter calls out: the ``posit`` expression, where
+  the program asks, and the resolve hook, where an operation has failed;
+* sensors, which gather live state and turn it into text for the model;
+* gates, which check what the model answers before the program sees it;
+* the code that writes the prompts and runs the model.
+
+Whoever answers is on the other side of the harness: the embedded model, or
+an outside operator through the workbench.  The harness is the same for both.
+
+The fair comparison is with the strongest setup outside the process, an agent
+with the repository, the logs and a debugger it can drive.  Much is the same.
+The model reads text in every setup, and a debugger also gives it the locals
+of every frame on the stack, the source and the types of live objects.  What
+differs is below.  The table is argued from how the mechanisms work; it is not
+a measurement.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 34 16 25 25
+
+   * -
+     - Logs and source
+     - An agent driving a debugger
+     - Inside the runtime
+   * - The operands of the operation that failed, including temporaries that
+       no name holds
+     - no
+     - no: a debugger shows named variables, not the value stack
+     - yes
+   * - Put a value where the failed operation's result would go, and continue
+       in the middle of the expression
+     - no
+     - no: a jump restarts a whole statement and repeats its side effects
+     - yes, in any frame
+   * - Know whether anything on the stack would catch the failure
+     - no
+     - partly, and only after the exception is raised
+     - yes, before the model is asked
+   * - Run code the model wrote against the live names
+     - no
+     - yes, but the result stays in the debugger
+     - yes, and the result becomes the program's value
+   * - Check the answer against the annotation, on the real value, before the
+       program sees it
+     - no
+     - no
+     - yes
+   * - List every place the program asks the model, without running it, and
+       switch them all off with one setting
+     - no
+     - no
+     - yes
+   * - Cost while nothing fails
+     - none
+     - a callback on lines or calls
+     - one check, on the failing path only
+   * - From "the runtime knows something" to "the model has it"
+     - ship the logs, then call the model
+     - the debug protocol, then call the model
+     - a function call in the same process
+   * - Where the program's data goes
+     - out of the process, to wherever the model runs
+     - out of the process, to wherever the model runs
+     - nowhere: it stays in the process
+
+**Why a small model, and a local one.**  A language feature cannot depend on a
+service.  A ``posit`` in a loop, or a hook on every uncaught failure, has to
+work with no network, at no price per call, and with no local variables (or
+the secrets among them) sent anywhere.  The model's weights are one pinned
+file with a checksum, so the model a program meets tomorrow is the one it met
+today.  For all of that the model has to live beside the program on the same
+machine, and so it has to be small: this one is a 7.1 GB file and wants 16 GB
+of memory.
+
+The price is capability.  A small model is far less able than the large ones
+behind a service, and that is the main reason nothing here is usable today.
+The asks the runtime makes are narrow, though: one value, of a known type,
+from a little context.  That is the kind of task where a small model, made
+more precise or specialised, has the best chance of becoming good enough.
+
+
 Install
 -------
 
