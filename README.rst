@@ -10,12 +10,24 @@ operation in place, so the program continues.  Everything else is Python
 
 .. code-block:: python
 
-   names = ["Ada Lovelace", "Grace Hopper", "Alan Turing"]
+   from typing import Literal
 
-   # The annotation is the contract: the answer must be a list of strings.
-   surnames: list[str] = posit "the family name of each person" given names
+   Kind = Literal["billing", "bug", "account"]
 
-   print(surnames)
+   tickets = [
+       "I was charged twice for my order last week",
+       "The app closes itself as soon as I open the camera",
+       "How do I change the email on my profile?",
+   ]
+
+   # The annotation is the contract: one of the three kinds for each ticket.
+   kinds: list[Kind] = posit "what each support ticket is about" given tickets
+
+   print(kinds)
+
+On three runs this printed ``['billing', 'bug', 'account']``.  An answer that
+does not fit the annotation is rejected and the ``posit`` raises an exception;
+there is no fallback value.
 
 It is engineering research into what is possible, not a product.  The model
 can be wrong, and the check on the code it writes is not a sandbox.  Do not
@@ -23,6 +35,57 @@ attach Ophis to a real application, and do not run code you do not trust with
 it.
 
 Ophis is not endorsed by, or affiliated with, the Python Software Foundation.
+
+
+What else it does
+-----------------
+
+**Live healing.**  With ``-X ophis_live_heal``, an operation that fails and
+would end the program is given to the model, which can supply the value the
+operation should have produced.  The source is not changed.
+
+.. code-block:: python
+
+   capitals = {"France": "Paris", "Japan": "Tokyo", "Kenya": "Nairobi"}
+
+   for country in ["Japan", "Italy"]:
+       print(country, "->", capitals[country])    # "Italy" is not in the table
+
+Python stops with ``KeyError: 'Italy'``.  Run as ``ophis -X ophis_live_heal
+app.py``, it printed ``Japan -> Tokyo`` and ``Italy -> Rome``.
+
+**Smart errors.**  With ``-X ophis_smart_errors``, an uncaught exception is
+printed as usual and then explained in plain language.  The model reads the
+live frames of the traceback (the local variables, the call stack and the
+source) to do it.
+
+.. code-block:: python
+
+   def average(scores):
+       return sum(scores) / len(scores)
+
+   results = {"ada": [9, 7, 10], "grace": []}
+   for name, scores in results.items():
+       print(name, average(scores))
+
+Run as ``ophis -X ophis_smart_errors app.py``, the ``ZeroDivisionError``
+traceback was followed by::
+
+   --- ophis smart-error ---
+   The crash occurred because the program attempted to calculate an average
+   from an empty list.
+
+   Specifically, in the `average` function, the code performs the operation
+   `sum(scores) / len(scores)`. Because the list `scores` is empty (`[]`), its
+   length is `0`, leading to a `ZeroDivisionError`.
+
+**The workbench.**  A process that is parked at a breakpoint or at a failure
+can be answered by an operator outside it.  **Sealing.**  With
+``OPHIS_SEALED=1`` no ``posit`` asks the model, for running where that must not
+happen.  Both are described in ``Doc/using/ophis.rst``.
+
+What the model prints differs from run to run.  The outputs above are what one
+machine printed.
 
 
 Install
