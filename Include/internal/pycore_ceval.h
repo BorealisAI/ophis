@@ -1,3 +1,22 @@
+/*
+ * Copyright (c) 2026-present, Royal Bank of Canada.
+ * Copyright (c) 2001-present, Python Software Foundation.
+ * All rights reserved.
+ *
+ * This source code is licensed under the licenses found in the
+ * COPYING.LESSER and LICENSE-PYTHON files in the root directory of this
+ * source tree.
+ * ############################################################################
+ * Code is based on CPython 3.14.7 (https://github.com/python/cpython) by the
+ * Python Software Foundation, which is licensed under the Python Software
+ * Foundation License Version 2.
+ *
+ * You may obtain a copy of the License at
+ *
+ *    https://docs.python.org/3.14/license.html
+ *
+ * ############################################################################
+ */
 #ifndef Py_INTERNAL_CEVAL_H
 #define Py_INTERNAL_CEVAL_H
 #ifdef __cplusplus

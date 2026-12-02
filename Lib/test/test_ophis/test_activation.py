@@ -1,3 +1,9 @@
+# Copyright (c) 2026-present, Royal Bank of Canada.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# COPYING.LESSER file in the root directory of this source tree.
+#
 # SPDX-License-Identifier: LGPL-3.0-only
 """Interpreter/env-driven activation on the fork: posit self-bootstraps its
 resolver (no import), OPHIS_SMART_ERRORS installs the excepthook at startup

@@ -1,3 +1,9 @@
+# Copyright (c) 2026-present, Royal Bank of Canada.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# COPYING.LESSER file in the root directory of this source tree.
+#
 # SPDX-License-Identifier: LGPL-3.0-only
 """The licence of the distribution, as the tree states it.
 
@@ -33,6 +39,31 @@ NO_HEADER = {
 }
 # Prose: covered by the README and NOTICE, not by a header in each file.
 PROSE = (".md", ".rst")
+
+OWN_HEADER = ("Copyright (c) 2026-present, Royal Bank of Canada.",
+              "All rights reserved.",
+              "COPYING.LESSER file in the root directory of this source tree.",
+              SPDX)
+
+# Python's own files that Ophis changed by hand: they name both owners.
+TANGLED = (
+    "Include/cpython/initconfig.h", "Include/internal/pycore_ceval.h",
+    "Include/internal/pycore_interp_structs.h",
+    "Lib/test/test_capi/test_config.py", "Lib/test/test_embed.py",
+    "Makefile.pre.in", "Modules/Setup.stdlib.in", "Modules/getbuildinfo.c",
+    "Parser/action_helpers.c", "Parser/pegen.h", "Python/bltinmodule.c",
+    "Python/bytecodes.c", "Python/ceval.c", "Python/initconfig.c",
+    "Python/pylifecycle.c", "Python/pystate.c", "Python/sysmodule.c",
+    "configure.ac", "Grammar/python.gram",
+)
+# Changed files with no header: generated from the files above (a header
+# would be lost at the next regeneration), or data.  NOTICE covers them.
+GENERATED_OR_DATA = {
+    "Parser/parser.c", "Python/executor_cases.c.h", "Python/generated_cases.c.h",
+    "Python/stdlib_module_names.h", "Lib/keyword.py", "configure",
+    "Tools/c-analyzer/cpython/globals-to-fix.tsv", ".gitignore",
+    "LICENSE-PYTHON",
+}
 
 
 @unittest.skipUnless(sysconfig.is_python_build(), "needs the source tree")
@@ -93,7 +124,7 @@ class LicenceTests(OphisTestCase):
             self.skipTest("no git history with the tag v3.14.7 here")
         return [name for name in out.stdout.split("\n") if name]
 
-    def test_every_file_ophis_added_names_its_licence(self):
+    def test_every_file_ophis_added_names_its_owner_and_licence(self):
         licence_files = {"COPYING", "COPYING.LESSER", "LICENSE-PYTHON", "NOTICE"}
         checked = 0
         for name in self.added_files():
@@ -103,10 +134,43 @@ class LicenceTests(OphisTestCase):
                 continue
             checked += 1
             with self.subTest(file=name):
-                head = path.read_text(encoding="utf-8").split("\n")[:3]
-                self.assertTrue(any(SPDX in line for line in head),
-                                f"{name}: no '{SPDX}' in its first three lines")
+                # Seven lines, after a `#!` or doctype line and a comment opener.
+                head = "\n".join(path.read_text(encoding="utf-8").split("\n")[:9])
+                for part in OWN_HEADER:
+                    self.assertIn(part, head, f"{name}: header lacks {part!r}")
+                self.assertNotIn("Python Software Foundation", head)
         self.assertGreater(checked, 100)
+
+    def test_the_python_files_ophis_changed_by_hand_name_both_owners(self):
+        for name in TANGLED:
+            with self.subTest(file=name):
+                # The header as running text, without the comment marks.
+                lines = self.read(name).split("\n")[:22]
+                head = " ".join(re.sub(r"^(dnl| \*|#)( |$)", "", line).strip()
+                                for line in lines)
+                for part in ("Copyright (c) 2026-present, Royal Bank of Canada.",
+                             "Copyright (c) 2001-present, Python Software Foundation.",
+                             "COPYING.LESSER and LICENSE-PYTHON",
+                             "Code is based on CPython 3.14.7",
+                             "Python Software Foundation License Version 2",
+                             "https://docs.python.org/3.14/license.html"):
+                    self.assertIn(part, head, f"{name}: header lacks {part!r}")
+
+    def test_every_changed_python_file_has_a_header_or_a_reason(self):
+        try:
+            out = subprocess.run(
+                ["git", "diff", "--name-only", "--diff-filter=M", "v3.14.7", "HEAD"],
+                cwd=self.fork, capture_output=True, text=True, timeout=60)
+        except OSError:
+            self.skipTest("git is not available")
+        if out.returncode != 0:
+            self.skipTest("no git history with the tag v3.14.7 here")
+        changed = {name for name in out.stdout.split("\n") if name}
+        self.assertTrue(changed)
+        unaccounted = {name for name in changed
+                       if name not in TANGLED and name not in GENERATED_OR_DATA
+                       and not name.endswith(PROSE)}
+        self.assertEqual(unaccounted, set())
 
     def test_the_files_without_a_header_exist(self):
         for name in NO_HEADER:

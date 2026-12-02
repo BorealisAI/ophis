@@ -1,4 +1,12 @@
-/* SPDX-License-Identifier: LGPL-3.0-only */
+/*
+ * Copyright (c) 2026-present, Royal Bank of Canada.
+ * All rights reserved.
+ *
+ * This source code is licensed under the license found in the
+ * COPYING.LESSER file in the root directory of this source tree.
+ *
+ * SPDX-License-Identifier: LGPL-3.0-only
+ */
 /* _ophis_llm: a thin, model-agnostic wrapper over the llama.cpp C API.
 
    It knows nothing about prompt formats.  It can load a GGUF file, tokenize

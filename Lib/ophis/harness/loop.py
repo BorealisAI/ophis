@@ -1,3 +1,9 @@
+# Copyright (c) 2026-present, Royal Bank of Canada.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# COPYING.LESSER file in the root directory of this source tree.
+#
 # SPDX-License-Identifier: LGPL-3.0-only
 """The agent controller: a bounded, code-governed turn loop. The loop owns
 control flow; the model supplies one judgment per turn (a tool call or the

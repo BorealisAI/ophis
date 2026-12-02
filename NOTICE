@@ -14,6 +14,13 @@ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE.  See the GNU Lesser General Public License for more
 details.
 
+Every file that Ophis added names this copyright and licence at its top.  The
+files of Python that Ophis changed by hand name both copyright holders and both
+licences.  Files that are generated from those (the parser, the generated
+interpreter cases, `configure`, `Lib/keyword.py` and the list of module names)
+and the changed documentation pages carry no such header, because a header in
+them would be lost when they are generated again; this notice covers them.
+
 The licence texts are in this distribution:
 
   COPYING.LESSER    the GNU Lesser General Public License, version 3

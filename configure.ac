@@ -1,3 +1,20 @@
+dnl Copyright (c) 2026-present, Royal Bank of Canada.
+dnl Copyright (c) 2001-present, Python Software Foundation.
+dnl All rights reserved.
+dnl
+dnl This source code is licensed under the licenses found in the
+dnl COPYING.LESSER and LICENSE-PYTHON files in the root directory of this
+dnl source tree.
+dnl ############################################################################
+dnl Code is based on CPython 3.14.7 (https://github.com/python/cpython) by the
+dnl Python Software Foundation, which is licensed under the Python Software
+dnl Foundation License Version 2.
+dnl
+dnl You may obtain a copy of the License at
+dnl
+dnl    https://docs.python.org/3.14/license.html
+dnl
+dnl ############################################################################
 dnl ************************************************************
 dnl * Please run autoreconf -ivf -Werror to test your changes! *
 dnl ************************************************************

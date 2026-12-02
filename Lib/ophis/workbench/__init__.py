@@ -1,3 +1,9 @@
+# Copyright (c) 2026-present, Royal Bank of Canada.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# COPYING.LESSER file in the root directory of this source tree.
+#
 # SPDX-License-Identifier: LGPL-3.0-only
 """The workbench: an outside operator (an agent, or a person) answering for a
 live Ophis process that is parked at a breakpoint or at a failing operation.

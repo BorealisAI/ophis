@@ -1,3 +1,9 @@
+# Copyright (c) 2026-present, Royal Bank of Canada.
+# All rights reserved.
+#
+# This source code is licensed under the license found in the
+# COPYING.LESSER file in the root directory of this source tree.
+#
 # SPDX-License-Identifier: LGPL-3.0-only
 """Static enumeration of every `posit` site in a module: the proof that
 posit sites are statically enumerable, which calls into a library are not.
