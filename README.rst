@@ -12,22 +12,32 @@ operation in place, so the program continues.  Everything else is Python
 
    from typing import Literal
 
-   Kind = Literal["billing", "bug", "account"]
+   Step = Literal["refund", "send a replacement", "ask for a photo", "hand to a person"]
 
-   tickets = [
-       "I was charged twice for my order last week",
-       "The app closes itself as soon as I open the camera",
-       "How do I change the email on my profile?",
-   ]
+   def next_step(message, order):
+       # The annotation is the contract: the answer must be one of the four steps.
+       step: Step = posit "the best next step for this support request" given message, order
+       return step
 
-   # The annotation is the contract: one of the three kinds for each ticket.
-   kinds: list[Kind] = posit "what each support ticket is about" given tickets
+   mug = {"item": "mug", "price": 12, "delivered_days_ago": 2}
+   laptop = {"item": "laptop", "price": 1400, "delivered_days_ago": 2}
 
-   print(kinds)
+   print(next_step("It arrived in pieces, photo attached.", mug))
+   print(next_step("It arrived broken.", laptop))
+   print(next_step("I changed my mind, I don't want it any more.", mug))
+   print(next_step("This is my third message and nobody has answered me.", laptop))
 
-On three runs this printed ``['billing', 'bug', 'account']``.  An answer that
-does not fit the annotation is rejected and the ``posit`` raises an exception;
-there is no fallback value.
+This is the decision that would otherwise be an ``if``/``elif`` chain with no
+end: every new wording and every new kind of order is another branch.  On
+three runs it printed::
+
+   send a replacement
+   ask for a photo
+   refund
+   hand to a person
+
+An answer that does not fit the annotation is rejected and the ``posit``
+raises an exception; there is no fallback value.
 
 It is engineering research into what is possible, not a product.  The model
 can be wrong, and the check on the code it writes is not a sandbox.  Do not
