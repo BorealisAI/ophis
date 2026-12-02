@@ -27,9 +27,10 @@ operation in place, so the program continues.  Everything else is Python
    print(next_step("I changed my mind, I don't want it any more.", mug))
    print(next_step("This is my third message and nobody has answered me.", laptop))
 
-This is the decision that would otherwise be an ``if``/``elif`` chain with no
-end: every new wording and every new kind of order is another branch.  On
-three runs it printed::
+There are only four answers, but no fixed list of the messages and orders
+that lead to each one.  Written by hand, this is an ``if``/``elif`` chain that
+is never finished: each new wording is another branch.  On three runs it
+printed::
 
    send a replacement
    ask for a photo
