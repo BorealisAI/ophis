@@ -33,14 +33,14 @@ silicon, 12 GB of free disk and, to run the model, 16 GB of memory; nothing
 else has been tested.  One command builds it and puts it, with its model, in
 ``~/.ophis``.  It never uses ``sudo`` and never asks a question::
 
-   curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+   curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
 
 From a checkout, ``Tools/ophis/install.sh`` does the same.  To remove it,
 run ``~/.ophis/bin/ophis-uninstall --yes``.
 
-The page at https://OWNER.github.io/ophis/ covers installing, configuring,
+The page at https://Areontar.github.io/ophis/ covers installing, configuring,
 using it with uv, and removing it.  Coding agents should read
-https://OWNER.github.io/ophis/install.md, or ``site/install.md`` in a
+https://Areontar.github.io/ophis/install.md, or ``site/install.md`` in a
 checkout.
 
 

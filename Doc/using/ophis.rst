@@ -71,13 +71,13 @@ downloading the model is extra and depends on the connection.  Afterwards the
 installation uses about 1 GB without the model and about 8 GB with it.  Clone
 the release, check the machine, then install::
 
-   git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+   git clone --depth 1 --branch ophis-0.7.0 https://github.com/Areontar/ophis ~/.ophis/src
    ~/.ophis/src/Tools/ophis/install.sh --preflight-only
    ~/.ophis/src/Tools/ophis/install.sh
 
 The same, through a bootstrap script that does the clone::
 
-   curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+   curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
 
 ``--preflight-only`` checks everything and changes nothing.  The install
 command runs for a long time (5 to 15 minutes for the build, and longer for
@@ -101,8 +101,8 @@ ophis.setup``), ``--model FILE`` (link a GGUF file that you already have),
 named by ``--shell-file``).  The installer unsets the interpreter's own
 ``OPHIS_*`` settings (such as :envvar:`OPHIS_MODELS_DIR` and
 :envvar:`OPHIS_SEALED`) for its run and names those that were set;
-``OPHIS_HOME`` is still read.  The page https://OWNER.github.io/ophis/ is written
-for people, and https://OWNER.github.io/ophis/install.md is the same
+``OPHIS_HOME`` is still read.  The page https://Areontar.github.io/ophis/ is written
+for people, and https://Areontar.github.io/ophis/install.md is the same
 instructions for a coding agent.
 
 .. _ophis-uv:

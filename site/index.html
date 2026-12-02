@@ -62,10 +62,10 @@
     <p>If you use a coding agent, give it this line. The file it points to is
     written for agents: it has the checks to run first, what success looks
     like, and what each failure means.</p>
-    <pre class="agent" tabindex="0"><code>Install Ophis by following https://OWNER.github.io/ophis/install.md</code></pre>
+    <pre class="agent" tabindex="0"><code>Install Ophis by following https://Areontar.github.io/ophis/install.md</code></pre>
 
     <p>To install it yourself, run:</p>
-    <pre tabindex="0"><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh</code></pre>
+    <pre tabindex="0"><code>curl -fsSL https://Areontar.github.io/ophis/install.sh | sh</code></pre>
     <p>The script clones the <code>ophis-0.7.0</code> release into
     <code>~/.ophis/src</code> and builds, installs and checks it under
     <code>~/.ophis</code>. It never uses <code>sudo</code>, never prompts, and
@@ -76,8 +76,8 @@
     stopped.</p>
     <p>To check the machine first and change nothing, or to install without
     the model, pass options after <code>sh -s --</code>:</p>
-    <pre tabindex="0"><code>curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --preflight-only
-curl -fsSL https://OWNER.github.io/ophis/install.sh | sh -s -- --no-model</code></pre>
+    <pre tabindex="0"><code>curl -fsSL https://Areontar.github.io/ophis/install.sh | sh -s -- --preflight-only
+curl -fsSL https://Areontar.github.io/ophis/install.sh | sh -s -- --no-model</code></pre>
     <p>The result is one command, <code>~/.ophis/bin/ophis</code>. It does not
     replace or shadow <code>python3</code>. To put it on your
     <code>PATH</code>, add this line to <code>~/.zshrc</code> (or pass
@@ -123,7 +123,7 @@ print(surnames)</code></pre>
     <code>posit</code> of a run loads the model, which takes tens of
     seconds; after that, nothing uses the network.</p>
     <p>Install packages with <code>ophis -m pip install NAME</code>, or with
-    uv (below). The <a href="https://github.com/OWNER/EXAMPLES">example
+    uv (below). The <a href="https://github.com/Areontar/EXAMPLES">example
     project</a> shows the rest: healing, smart errors and the workbench.</p>
   </section>
 
@@ -156,11 +156,11 @@ export UV_PYTHON=~/.ophis/bin/ophis</code></pre>
     <h2 id="more">Reference</h2>
     <ul class="links">
       <li><a href="install.md">install.md</a>: the install, step by step, for people and agents</li>
-      <li><a href="https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst">Using the distribution</a>: what is supported, the model, deployment</li>
-      <li><a href="https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst">The <code>ophis</code> package</a>: <code>posit</code>, healing, the workbench</li>
-      <li><a href="https://github.com/OWNER/ophis/blob/ophis-0.7.0/Tools/ophis/README.md">The tooling</a>: building, and how the switches behave</li>
-      <li><a href="https://github.com/OWNER/EXAMPLES">Examples</a>: example programs</li>
-      <li><a href="https://github.com/OWNER/ophis">Source</a></li>
+      <li><a href="https://github.com/Areontar/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst">Using the distribution</a>: what is supported, the model, deployment</li>
+      <li><a href="https://github.com/Areontar/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst">The <code>ophis</code> package</a>: <code>posit</code>, healing, the workbench</li>
+      <li><a href="https://github.com/Areontar/ophis/blob/ophis-0.7.0/Tools/ophis/README.md">The tooling</a>: building, and how the switches behave</li>
+      <li><a href="https://github.com/Areontar/EXAMPLES">Examples</a>: example programs</li>
+      <li><a href="https://github.com/Areontar/ophis">Source</a></li>
     </ul>
   </section>
 </main>

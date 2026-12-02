@@ -6,17 +6,17 @@ To install Ophis, follow install.md from top to bottom. It lists the checks to r
 
 ## Install
 
-- [install.md](https://OWNER.github.io/ophis/install.md): requirements as commands, the install, what success looks like, the failure table, configuration, uv, a first program, uninstall
-- [install.sh](https://OWNER.github.io/ophis/install.sh): the bootstrap; clones the release tag into ~/.ophis/src and runs its installer with the same arguments
+- [install.md](https://Areontar.github.io/ophis/install.md): requirements as commands, the install, what success looks like, the failure table, configuration, uv, a first program, uninstall
+- [install.sh](https://Areontar.github.io/ophis/install.sh): the bootstrap; clones the release tag into ~/.ophis/src and runs its installer with the same arguments
 
 ## Reference
 
-- [Using the distribution](https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst): what is supported, the model and its one-time setup, deployment switches, the workbench
-- [The ophis package](https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst): posit, the resolve hook, live healing, persistence, the workbench
-- [Tooling](https://github.com/OWNER/ophis/blob/ophis-0.7.0/Tools/ophis/README.md): building, the startup switches and the library options
+- [Using the distribution](https://github.com/Areontar/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst): what is supported, the model and its one-time setup, deployment switches, the workbench
+- [The ophis package](https://github.com/Areontar/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst): posit, the resolve hook, live healing, persistence, the workbench
+- [Tooling](https://github.com/Areontar/ophis/blob/ophis-0.7.0/Tools/ophis/README.md): building, the startup switches and the library options
 
 ## Optional
 
-- [Home page](https://OWNER.github.io/ophis/): the same information for people
-- [Examples](https://github.com/OWNER/EXAMPLES): example programs
-- [Source](https://github.com/OWNER/ophis): the fork
+- [Home page](https://Areontar.github.io/ophis/): the same information for people
+- [Examples](https://github.com/Areontar/EXAMPLES): example programs
+- [Source](https://github.com/Areontar/ophis): the fork

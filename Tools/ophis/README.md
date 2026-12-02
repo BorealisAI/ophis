@@ -19,13 +19,13 @@ resolves is the same command with every option given. The run takes minutes
 run it in the background. The interpreter's run-time `OPHIS_*` variables
 (`OPHIS_MODELS_DIR`, `OPHIS_SEALED` and the rest) are unset for the install.
 
-    git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+    git clone --depth 1 --branch ophis-0.7.0 https://github.com/Areontar/ophis ~/.ophis/src
     ~/.ophis/src/Tools/ophis/install.sh --preflight-only
     ~/.ophis/src/Tools/ophis/install.sh
 
 The same through the bootstrap script in `site/install.sh`:
 
-    curl -fsSL https://OWNER.github.io/ophis/install.sh | sh
+    curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
 
 Use it with uv by giving the path to the interpreter:
 
