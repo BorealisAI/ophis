@@ -10,35 +10,36 @@ operation in place, so the program continues.  Everything else is Python
 
 .. code-block:: python
 
-   from typing import Literal
+   def train(learning_rate):
+       """The experiment: train a model at this learning rate and say how it went."""
+       if learning_rate > 0.03:
+           return "loss went to infinity"
+       if learning_rate < 0.002:
+           return "loss was still falling slowly when training ended"
+       return "converged"
 
-   Step = Literal["refund", "send a replacement", "ask for a photo", "hand to a person"]
+   trials = [(1.0, train(1.0)), (0.00001, train(0.00001))]
 
-   def next_step(message, order):
-       # The annotation is the contract: the answer must be one of the four steps.
-       step: Step = posit "the best next step for this support request" given message, order
-       return step
+   while trials[-1][1] != "converged" and len(trials) < 10:
+       # The annotation is the contract: the answer must be a number.
+       rate: float = posit "the next learning rate to try, given how the earlier trials went" given trials
+       trials.append((rate, train(rate)))
 
-   mug = {"item": "mug", "price": 12, "delivered_days_ago": 2}
-   laptop = {"item": "laptop", "price": 1400, "delivered_days_ago": 2}
+   for rate, outcome in trials:
+       print(rate, outcome)
 
-   print(next_step("It arrived in pieces, photo attached.", mug))
-   print(next_step("It arrived broken.", laptop))
-   print(next_step("I changed my mind, I don't want it any more.", mug))
-   print(next_step("This is my third message and nobody has answered me.", laptop))
+The ``posit`` picks the next point to try in a search, from the trials so far
+and how each one went, described in words.  It sees only ``trials``, not the
+experiment.  On three runs out of four it printed::
 
-There are only four answers, but no fixed list of the messages and orders
-that lead to each one.  Written by hand, this is an ``if``/``elif`` chain that
-is never finished: each new wording is another branch.  On three runs it
-printed::
+   1.0 loss went to infinity
+   1e-05 loss was still falling slowly when training ended
+   0.001 loss was still falling slowly when training ended
+   0.01 converged
 
-   send a replacement
-   ask for a photo
-   refund
-   hand to a person
-
-An answer that does not fit the annotation is rejected and the ``posit``
-raises an exception; there is no fallback value.
+and on the fourth it took one more trial (``0.0005``, then ``0.002``).  An
+answer that does not fit the annotation is rejected and the ``posit`` raises
+an exception; there is no fallback value.
 
 It is engineering research into what is possible, not a product.  The model
 can be wrong, and the check on the code it writes is not a sandbox.  Do not
