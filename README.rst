@@ -1,12 +1,16 @@
 Ophis 0.7.0, on Python 3.14.7
 =============================
 
+**A Python whose runtime contains a language model.**
+
 Ophis is a fork of CPython 3.14.7 whose runtime contains a small language
 model, Gemma-4-12B, running inside the Python process.  It adds a
 ``posit "<intent>" given <context>`` expression, which asks the model for a
 value described in words, and a hook that lets the model resolve a failing
 operation in place, so the program continues.  Everything else is Python
 3.14.7.
+
+`What-if engineering`_ · `Why inside the runtime`_ · `A posit`_ · `What else it does`_ · `Install`_ · `Licence`_
 
 
 What-if engineering

@@ -180,7 +180,10 @@ class LicenceTests(OphisTestCase):
                 self.assertTrue((self.fork / name).is_file())
 
     def test_readme_is_about_ophis_and_states_the_licence(self):
-        self.assertRegex(self.read("README.rst").split("\n")[0], r"^Ophis\b")
+        # The title is the line above the first `====` rule.
+        lines = self.read("README.rst").split("\n")
+        rule = next(i for i, line in enumerate(lines) if re.fullmatch(r"=+", line))
+        self.assertRegex(lines[rule - 1], r"^Ophis\b")
         text = self.prose("README.rst")
         for part in ("fork of CPython 3.14.7",
                      "GNU Lesser General Public License",
