@@ -61,7 +61,9 @@ GENERATED_OR_DATA = {
     "Parser/parser.c", "Python/executor_cases.c.h", "Python/generated_cases.c.h",
     "Python/stdlib_module_names.h", "Lib/keyword.py", "configure",
     "Tools/c-analyzer/cpython/globals-to-fix.tsv", ".gitignore",
-    "LICENSE-PYTHON",
+    # Licence texts: Python's moved to LICENSE-PYTHON, and LICENSE now holds
+    # the LGPL, so git reports LICENSE as changed.
+    "LICENSE", "LICENSE-PYTHON",
 }
 
 
