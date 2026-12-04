@@ -1,0 +1,83 @@
+Third-party software in a build of Ophis
+========================================
+
+The source tree of Ophis does not contain the software named here.  The build
+fetches it and compiles it into the extension module `_ophis_llm`, so an Ophis
+that has been built or installed contains it.  These notices go with every
+such copy; the install puts this file into LICENSE.txt.
+
+Nothing here covers the model's weights, which are downloaded separately and
+are not part of a build.  NOTICE says where they come from and under what
+licence.
+
+
+llama.cpp, and the ggml library that is part of it
+--------------------------------------------------
+
+Source:   https://github.com/ggml-org/llama.cpp
+Commit:   9183a552e5fdcbdb5243f187f3a63204eca7dba9
+          (the commit that Tools/ophis/build.sh pins)
+Licence:  MIT
+Built:    the `llama` target only, with the CPU, BLAS and Metal back ends.
+          The tools, the server, the examples and the `common` library of
+          llama.cpp, and the third-party code under its `vendor` directory,
+          are not built and are not in an Ophis build.
+
+MIT License
+
+Copyright (c) 2023-2026 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Parts of ggml that carry a notice of their own
+----------------------------------------------
+
+ggml/src/ggml-cpu/llamafile/sgemm.cpp, the matrix multiplication of the CPU
+back end:
+
+Copyright 2024 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The YaRN position scaling in ggml/src/ggml-cpu/ops.cpp and in
+ggml/src/ggml-metal/kernels/rope.metal is based on
+LlamaYaRNScaledRotaryEmbedding.py from https://github.com/jquesnelle/yarn:
+
+MIT licensed. Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng.
+
+The text of the MIT licence is the one printed above for llama.cpp.

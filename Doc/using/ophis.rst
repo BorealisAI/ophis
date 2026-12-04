@@ -71,13 +71,13 @@ downloading the model is extra and depends on the connection.  Afterwards the
 installation uses about 1 GB without the model and about 8 GB with it.  Clone
 the release, check the machine, then install::
 
-   git clone --depth 1 --branch ophis-0.7.0 https://github.com/Areontar/ophis ~/.ophis/src
+   git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
    ~/.ophis/src/Tools/ophis/install.sh --preflight-only
    ~/.ophis/src/Tools/ophis/install.sh
 
 The same, through a bootstrap script that does the clone::
 
-   curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 ``--preflight-only`` checks everything and changes nothing.  The install
 command runs for a long time (5 to 15 minutes for the build, and longer for
@@ -402,9 +402,11 @@ Foundation License Version 2 (see :ref:`history-and-license`).  That licence is
 kept whole in :file:`LICENSE-PYTHON` and goes on applying to the parts that
 come from Python.  The file :file:`NOTICE` says which terms cover what and
 summarises the changes that were made to Python.  In an installed copy, the
-:func:`license` function shows all four texts.
+:func:`license` function shows these texts, and the notices of the engine
+that is compiled in (:file:`LICENSE-THIRD-PARTY`).
 
 A program that is written for the distribution, or that imports :mod:`ophis`,
 is not by that fact covered by the distribution's licence.  The model's weights
 are not part of the distribution: the installer downloads them, and their
-publisher's terms cover them.
+publishers' terms cover them.  :file:`NOTICE` names where they come from and
+the licence their publishers state, which is the Apache License, Version 2.0.

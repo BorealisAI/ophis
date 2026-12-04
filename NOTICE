@@ -27,6 +27,8 @@ The licence texts are in this distribution:
   LICENSE.GPL       the GNU General Public License, version 3, which the
                     Lesser licence builds on
   LICENSE-PYTHON    the licence of Python, on which Ophis is built
+  LICENSE-THIRD-PARTY
+                    the notices of the engine that is compiled into a build
 
 
 Which terms cover what
@@ -55,9 +57,20 @@ Foundation.  Ophis is not endorsed by, or affiliated with, the Python Software
 Foundation.
 
 Ophis does not contain the language model it runs.  The installer downloads
-the model's weights (Gemma) from where Google publishes them, and Google's own
-terms cover them.  The engine that runs the model, llama.cpp, is fetched and
-compiled when Ophis is built, and is under the MIT licence.
+the weights of Gemma-4-12B as one file in GGUF format, quantized to 4 bits,
+from the Hugging Face repository unsloth/gemma-4-12b-it-GGUF, at a pinned
+revision and with a checksum (see `Lib/ophis/models.py`).  That file is
+Unsloth's conversion of Google's model google/gemma-4-12B-it.  Both
+repositories state the Apache License, Version 2.0, and Google publishes the
+licence of Gemma 4 at https://ai.google.dev/gemma/docs/gemma_4_license.  This
+was read on 2026-12-04; the terms that apply are the ones those publishers
+state.
+
+The engine that runs the model, llama.cpp, is not in this source tree either.
+It is fetched at a pinned commit and compiled in when Ophis is built, so a
+built or installed Ophis contains it.  It is under the MIT licence.  The file
+`LICENSE-THIRD-PARTY` has its copyright notices and licence text, and the
+install puts them into LICENSE.txt with the rest.
 
 
 Summary of the changes made to Python

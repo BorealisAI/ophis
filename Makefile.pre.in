@@ -2859,6 +2859,7 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 	@ # Ophis: license() shows the notice and every licence text.
 	cat $(srcdir)/NOTICE $(srcdir)/LICENSE \
 		$(srcdir)/LICENSE.GPL $(srcdir)/LICENSE-PYTHON \
+		$(srcdir)/LICENSE-THIRD-PARTY \
 		> $(DESTDIR)$(LIBDEST)/LICENSE.txt
 	chmod $(FILEMODE) $(DESTDIR)$(LIBDEST)/LICENSE.txt
 	@ # If app store compliance has been configured, apply the patch to the

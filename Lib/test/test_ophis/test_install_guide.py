@@ -585,6 +585,25 @@ class PublishingTests(OphisTestCase):
         self.assertIn("~/.ophis/bin/ophis", guide)
         self.assertIn("ophis-0.7.0", guide)
 
+    def test_set_public_address_moves_from_one_account_to_another(self):
+        # A tree that already names an account can be pointed at another one,
+        # or back at the placeholder, with --from.
+        root = self.copy_tree()
+        self.run_script("--root", str(root), "acme")
+        out = self.run_script("--root", str(root), "--from", "acme", "example-org")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        joined = b"".join(self.snapshot(root).values()).decode("utf-8")
+        self.assertNotIn("acme", joined)
+        self.assertIn("https://github.com/example-org/ophis", joined)
+        self.assertIn("https://raw.githubusercontent.com/example-org/ophis/", joined)
+        back = self.run_script("--root", str(root), "--from", "example-org", "OWNER")
+        self.assertEqual(back.returncode, 0, back.stdout + back.stderr)
+        joined = b"".join(self.snapshot(root).values()).decode("utf-8")
+        self.assertNotIn("example-org", joined)
+        self.assertIn("https://github.com/OWNER/ophis", joined)
+        bad = self.run_script("--root", str(root), "--from", "a b", "acme")
+        self.assertEqual(bad.returncode, 2)
+
     def test_set_public_address_is_idempotent(self):
         for args in (("acme",), ("acme", "lab"), ("acme", "ophis.py")):
             with self.subTest(args=args):

@@ -512,7 +512,7 @@ silicon, 12 GB of free disk and, to run the model, 16 GB of memory; nothing
 else has been tested.  One command builds it and puts it, with its model, in
 ``~/.ophis``.  It never uses ``sudo`` and never asks a question::
 
-   curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 From a checkout, ``Tools/ophis/install.sh`` does the same.  To remove it,
 run ``~/.ophis/bin/ophis-uninstall --yes``.
@@ -579,4 +579,8 @@ A program written in Ophis, or one that imports the ``ophis`` package, is not
 by that fact covered by Ophis's licence.
 
 The model's weights are not part of this repository.  The installer downloads
-Gemma from where Google publishes it, under Google's own terms.
+them from the Hugging Face repository unsloth/gemma-4-12b-it-GGUF, which is
+Unsloth's conversion to GGUF of Google's google/gemma-4-12B-it.  Both state
+the Apache License, Version 2.0.  The engine that runs the model, llama.cpp,
+is compiled in when Ophis is built and is under the MIT licence;
+``LICENSE-THIRD-PARTY`` has its notices.

@@ -126,7 +126,8 @@ class LicenceTests(OphisTestCase):
         return [name for name in out.stdout.split("\n") if name]
 
     def test_every_file_ophis_added_names_its_owner_and_licence(self):
-        licence_files = {"LICENSE", "LICENSE.GPL", "LICENSE-PYTHON", "NOTICE"}
+        licence_files = {"LICENSE", "LICENSE.GPL", "LICENSE-PYTHON",
+                         "LICENSE-THIRD-PARTY", "NOTICE"}
         checked = 0
         for name in self.added_files():
             path = self.fork / name
@@ -233,7 +234,41 @@ class LicenceTests(OphisTestCase):
         self.assertIsNotNone(match, "no rule writing LICENSE.txt")
         sources = match.group(1).replace("\\\n", " ").split()
         self.assertEqual(sources, ["$(srcdir)/NOTICE", "$(srcdir)/LICENSE",
-                                   "$(srcdir)/LICENSE.GPL", "$(srcdir)/LICENSE-PYTHON"])
+                                   "$(srcdir)/LICENSE.GPL", "$(srcdir)/LICENSE-PYTHON",
+                                   "$(srcdir)/LICENSE-THIRD-PARTY"])
+
+    def test_the_engine_compiled_into_a_build_has_its_notices(self):
+        # llama.cpp is not in the tree, but a build contains it: its MIT
+        # notices are kept here and go into the installed LICENSE.txt.
+        text = self.prose("LICENSE-THIRD-PARTY")
+        build = self.read("Tools/ophis/build.sh")
+        commit = re.search(r"(?m)^ENGINE_COMMIT=([0-9a-f]{40})$", build).group(1)
+        # A new engine commit means reading its licence files again.
+        self.assertIn(commit, text)
+        for part in ("https://github.com/ggml-org/llama.cpp",
+                     "MIT License",
+                     "Copyright (c) 2023-2026 The ggml authors",
+                     "Copyright 2024 Mozilla Foundation",
+                     "Copyright (c) 2023 Jeffrey Quesnelle and Bowen Peng",
+                     "The above copyright notice and this permission notice shall "
+                     "be included in all copies or substantial portions of the "
+                     "Software."):
+            with self.subTest(part=part):
+                self.assertIn(part, text)
+        self.assertIn("LICENSE-THIRD-PARTY", self.prose("NOTICE"))
+
+    def test_the_source_and_licence_of_the_model_weights_are_named(self):
+        models = self.read("Lib/ophis/models.py")
+        repo = re.search(r"https://huggingface\.co/([\w.-]+/[\w.-]+)/resolve/", models).group(1)
+        for name in ("NOTICE", "README.rst"):
+            text = self.prose(name)
+            with self.subTest(file=name):
+                self.assertIn(repo, text)                 # where the file comes from
+                self.assertIn("google/gemma-4-12B-it", text)   # what it converts
+                self.assertIn("Apache License, Version 2.0", text)
+                self.assertNotIn("where Google publishes", text)
+        self.assertIn("https://ai.google.dev/gemma/docs/gemma_4_license",
+                      self.prose("NOTICE"))
 
     def test_using_doc_has_a_licence_section(self):
         text = self.prose("Doc/using/ophis.rst")
