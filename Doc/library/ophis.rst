@@ -370,8 +370,8 @@ Resolving failing operations
    :synopsis: The resolve hook and its handlers.
 
 The interpreter calls a *resolve hook* when certain operations fail, if one is
-installed.  The hook may supply the value that the operation should have
-produced.  Execution then continues as if the operation had succeeded.  If the
+installed.  The hook may supply a value to stand in for the operation's
+result.  Execution then continues as if the operation had produced it.  If the
 hook declines, the failure proceeds as in stock Python.  There is no hook by
 default.  The hook belongs to the interpreter, not to a thread.
 

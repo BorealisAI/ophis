@@ -202,11 +202,40 @@ option fails safe: `OPHIS_SEALED` is honoured even under `-E` and `-I`, like
 The workbench lets an outside operator answer for a live Ophis process that is
 parked at a breakpoint or at a failing operation. Nothing listens inside the
 process: when it parks, it connects out over a Unix socket to a tool and
-answers one JSON request per line until it is released. The top-level
-`README.rst` has a small tool of this kind. The wire format is described at the top of
-`Lib/ophis/workbench/channel.py`. `OPHIS_WORKBENCH=1` (or `-X ophis_workbench`),
+answers one JSON request per line until it is released. The wire format is
+described at the top of `Lib/ophis/workbench/channel.py`. `OPHIS_WORKBENCH=1` (or `-X ophis_workbench`),
 `python -m ophis.workbench run script.py` or `ophis.workbench.enable()` install
 the breakpoint hook and the failure handler, and that is all they do.
+
+Ophis does not ship a tool. This is a whole one, for the `app.py` example in the
+top-level `README.rst`: it waits for the program to park, prints where it
+stopped and two of its values, and releases it with `4` for the missing price.
+
+    # tool.py
+    import json, os, socket
+
+    os.makedirs(".ophis", mode=0o700, exist_ok=True)
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(".ophis/workbench.sock")
+    os.chmod(".ophis/workbench.sock", 0o600)
+    server.listen()
+    conn, _ = server.accept()                 # the program connects when it parks
+    channel = conn.makefile("rw")
+
+    def ask(op, **args):
+        channel.write(json.dumps({"id": 1, "op": op, "args": args}) + "\n")
+        channel.flush()
+        return json.loads(channel.readline())["result"]
+
+    hello = json.loads(channel.readline())
+    print("parked:", hello["kind"], "in", hello["qualname"], "line", hello["line"])
+    print("item is", ask("evaluate", frame_index=0, expr="item")["value"])
+    print("amount is", ask("evaluate", frame_index=0, expr="amount")["value"])
+    ask("finish", action="resolve", value="4")    # a kiwi costs 4; carry on
+    os.unlink(".ophis/workbench.sock")
+
+Start `ophis tool.py` in one terminal and `ophis -X ophis_workbench app.py` in
+another, in the same directory.
 
 The workbench can be ruled out of a deployment:
 

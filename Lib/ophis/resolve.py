@@ -5,9 +5,9 @@
 # LICENSE file in the root directory of this source tree.
 #
 # SPDX-License-Identifier: LGPL-3.0-only
-"""The generalized resolve hook (M1): register one handler that the fork calls
+"""The generalized resolve hook: register one handler that the fork calls
 at a failing operation, with a FailureContext, and that can resolve the failure
-inline by supplying the value the operation should have produced.
+inline by supplying a value to stand in for the operation's result.
 
 Only meaningful under the Ophis fork (cpython/python.exe), whose
 sys._ophis_set_resolve_hook API this wraps. Importing on stock CPython is safe;

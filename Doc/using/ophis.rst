@@ -17,8 +17,8 @@ The Ophis distribution adds to Python:
 
 * the :keyword:`posit` expression, which asks for a value that is described in
   words (see :ref:`posit`);
-* a hook that is called when certain operations fail, and that can supply the
-  value the operation should have produced (see :ref:`ophis-resolve`);
+* a hook that is called when certain operations fail, and that can supply a
+  value to stand in for the operation's result (see :ref:`ophis-resolve`);
 * the standard-library package :mod:`ophis`, which resolves both of these with
   a small language model that runs inside the Python process;
 * the *workbench*, through which an operator outside the process can answer for

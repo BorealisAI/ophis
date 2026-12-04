@@ -68,7 +68,7 @@ Ophis makes these changes to CPython 3.14.7:
 
 * The `posit` expression, a soft keyword, in the grammar and the parser.
 * A hook in the evaluation loop that is called when certain operations fail
-  and that can supply the value the operation should have produced, with the
+  and that can supply a value to stand in for the operation's result, with the
   `sys` functions that install it.
 * Start-up options (`-X` options and environment variables) and two build
   options that control these.

@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 #
 # SPDX-License-Identifier: LGPL-3.0-only
-"""Live healing on the resolve hook (M2): a model-backed handler that, at a
+"""Live healing on the resolve hook: a model-backed handler that, at a
 failing operation, asks the model for the value the operation should have
 produced and continues the current call inline. No re-run, no replayed side
 effects, in-flight state intact -- the gap the library-level re-run cannot close.
@@ -240,8 +240,8 @@ def _maybe_persist(ctx, model, persist, root, persisted):
 
 
 def make_handler(model=None, *, persist=None, root=".", boundary=None):
-    """A resolve handler that asks the model for the value a failing operation
-    should have produced (heals the instance inline). Declines when the model
+    """A resolve handler that asks the model to propose a value to stand in for
+    the result of a failing operation (heals the instance inline). Declines when the model
     gives no parseable literal. When persistence is on (persist=True or
     OPHIS_PERSIST), it also asks for a rewrite of the enclosing function and
     proposes it (logged diff, source untouched). The model is resolved lazily
