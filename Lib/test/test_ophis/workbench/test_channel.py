@@ -279,7 +279,13 @@ class ChannelFixTests(OphisTestCase):
         t = _park_in_thread(box)
         conn = self.tool.accept()
         conn.send({"id": 1, "op": "finish", "args": {"action": "continue"}})
-        conn.send({"id": 2, "op": "finish", "args": {"action": "continue"}})
+        try:
+            conn.send({"id": 2, "op": "finish", "args": {"action": "continue"}})
+        except OSError:
+            # The first finish can release the process, which closes its end,
+            # before the second is written: the "finds the socket closed" case
+            # below, met while sending.
+            pass
         replies = {}
         try:
             while True:
