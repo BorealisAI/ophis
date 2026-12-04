@@ -587,7 +587,7 @@ def _check_generic(value: object, origin: object, args: tuple) -> bool:
     if origin is typing.Annotated:
         return _check_contract(value, args[0])
     if not isinstance(origin, type):
-        return True  # a typing form with nothing checkable at runtime
+        return True  # nothing checkable; `_uncheckable` reports these first
     try:
         if not isinstance(value, origin):
             return False
@@ -612,22 +612,73 @@ def _check_generic(value: object, origin: object, args: tuple) -> bool:
     return True
 
 
+_ELEMENT_CHECKED = (list, set, frozenset, tuple, dict, collections.deque,
+                    collections.defaultdict, collections.OrderedDict)
+
+
+def _uncheckable(contract) -> str | None:
+    """Why no part of `contract` can be checked at run time, or None when it
+    can be checked, even in part. A contract that would accept every value
+    without looking at it is a mistake in the program, and is reported as one
+    in place of being passed."""
+    if contract is None or contract is typing.Any:
+        return None
+    if isinstance(contract, (str, typing.ForwardRef)):
+        name = contract if isinstance(contract, str) else contract.__forward_arg__
+        return (f"the annotation {name!r} is written as a string, which is not "
+                "resolved; write the type itself")
+    if isinstance(contract, typing.TypeVar):
+        return f"{contract!r} is a type variable, which names no type to check"
+    if _is_callable_annotation(contract):
+        return None
+    origin = typing.get_origin(contract)
+    if origin is not None:
+        args = typing.get_args(contract)
+        if origin is typing.Literal:
+            return None
+        if origin is typing.Annotated:
+            return _uncheckable(args[0])
+        if origin is typing.Union or origin is types.UnionType or origin in _ELEMENT_CHECKED:
+            for arg in args:
+                if arg is Ellipsis or arg == ():
+                    continue
+                reason = _uncheckable(arg)
+                if reason is not None:
+                    return reason
+            return None
+        if not isinstance(origin, type):
+            return f"{contract!r} has nothing that can be checked at run time"
+        return None
+    if isinstance(contract, type) or callable(contract):
+        return None
+    return f"{contract!r} is not a type, a typing form or a predicate"
+
+
 def _check_contract(value: object, contract) -> bool:
     """Does `value` satisfy the annotation or predicate `contract`?
 
     - a plain type: `isinstance`. `float` also accepts an `int`, as in
-      PEP 484; the value is returned as it is, unconverted.
+      PEP 484; the value is returned as it is, unconverted. A `bool` is the
+      exception: it satisfies `bool` and never `int` or `float`.
     - a union, `Optional`, `Literal`, `Annotated`, or a subscripted
       `list`/`set`/`frozenset`/`tuple`/`dict`: checked structurally, element
       by element (see `_check_generic`). An empty container satisfies it.
     - `Callable[[...], R]`: callable, with a compatible arity. Argument and
       return TYPES are not checked.
     - any other callable: a predicate, called with the value.
-    - anything else (`Any`, a TypeVar, a string annotation): accepts."""
+    - `Any`, or no contract: accepts.
+
+    A contract that cannot be checked at all (a string annotation, a type
+    variable) never gets here: `_uncheckable` names it and the engine raises
+    before a brain is asked."""
     if contract is None:
         return True
     if contract is typing.Any:
         return True
+    if isinstance(value, bool) and contract in (int, float):
+        # A model that answers True where a number was asked has not answered.
+        # Unlike PEP 484, a bool is not accepted as a number here.
+        return False
     if _is_callable_annotation(contract):
         return callable(value) and _callable_annotation_arity_ok(value, contract)
     origin = typing.get_origin(contract)
@@ -645,7 +696,7 @@ def _check_contract(value: object, contract) -> bool:
             return bool(contract(value))
         except Exception:
             return False
-    return True  # an inert contract (not a type, not callable) can't reject anything
+    return True  # not a type, not callable; `_uncheckable` reports these first
 
 
 class VolitionEngine:
@@ -675,6 +726,13 @@ class VolitionEngine:
         contract=None,
     ) -> object:
         qualname = frame.f_code.co_qualname
+        reason = _uncheckable(contract)
+        if reason is not None:
+            # A mistake in the program, not a failed answer: say so at once,
+            # in every mode, and without asking a brain.
+            raise TypeError(
+                f"posit {intent!r} at {qualname}: the contract cannot be checked: {reason}"
+            )
         context_snapshot = {name: _safe_value(val) for name, val in context}
 
         if self.provenance.replay:

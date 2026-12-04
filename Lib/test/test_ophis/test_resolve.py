@@ -325,6 +325,55 @@ class ResolveTests(OphisTestCase):
         self.assertIs(_handler_catches(try_except.__code__, te.target), True)    # except catches
         self.assertIs(_handler_catches(with_block.__code__, wb.target), False)   # with re-raises
 
+    def test_a_bare_except_catches_and_a_finally_does_not(self):
+        import dis
+        from ophis.resolve import _handler_catches
+
+        def bare_except():
+            try:
+                return {}["x"]
+            except:                       # noqa: E722 (the case under test)
+                return None
+
+        def bare_except_with_a_body():
+            try:
+                return {}["x"]
+            except:                       # noqa: E722
+                print("handled")
+                raise
+
+        def try_finally():
+            try:
+                return {}["x"]
+            finally:
+                len("cleanup")
+
+        def except_star():
+            try:
+                {}["x"]
+            except* KeyError:
+                pass
+
+        def first(function):
+            return list(dis._parse_exception_table(function.__code__))[0].target
+
+        for function, catches in ((bare_except, True),
+                                  (bare_except_with_a_body, True),
+                                  (try_finally, False),
+                                  (except_star, True)):
+            with self.subTest(function=function.__name__):
+                self.assertIs(_handler_catches(function.__code__, first(function)),
+                              catches)
+
+    def test_would_be_caught_sees_a_bare_except(self):
+        def failing():
+            try:
+                return would_be_caught(sys._getframe(0))
+            except:                       # noqa: E722
+                return None
+
+        self.assertIs(failing(), True)
+
     # --- fork: C-caller detection --------------------------------------------
 
     @needs_fork

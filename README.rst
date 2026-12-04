@@ -98,9 +98,9 @@ What remains unproven:
   program did before it.
 
 * which of the runtime's own rules are right: how it decides that nothing
-  will catch a failure, what a replayed answer is matched against, and what
-  should happen to an annotation it cannot check.  A better model settles none
-  of these.
+  will catch a failure, what a replayed answer is matched against, and how
+  much of an annotation it should check.  A better model settles none of
+  these.
 
 The tests use stand-in models, so they exercise the mechanisms without
 depending on what a model answers.  The tests that need the real model are
@@ -162,8 +162,10 @@ always answers ``"about three"`` where ``count: int`` wants a number (see
    contract for posit 'how many words there are'
 
 The check covers common types, containers, unions and literals.  It is not
-the whole of Python's typing.  An annotation written as a string is not
-checked at all, and ``float`` accepts an ``int`` and even ``True``.
+the whole of Python's typing: the arguments of a ``Callable``, for one, are
+not checked.  ``float`` accepts an ``int``, but ``True`` is never accepted as
+a number.  An annotation that cannot be checked at all, such as one written
+as a string, is an error at the ``posit``, raised before the model is asked.
 ``Doc/library/ophis.rst`` has the exact rules.
 
 **Why syntax, and not a function.**  Much of this could be a library call.
@@ -205,11 +207,12 @@ Nothing checked that it is what this program meant: the table might have been
 a deliberate list of three countries.  The example shows the continuation, not
 a repair.  Whatever the program did before the failure is not undone.
 
-The judgement that nothing will catch a failure is a rule of thumb with known
-gaps.  It does not compare exception types, so a ``KeyError`` inside a ``try``
-whose only handler is ``except ValueError:`` is left alone.  It does not see a
-bare ``except:``, so a failure inside one is healed, and the handler that
-would have caught it never runs.
+The judgement that nothing will catch a failure is a rule of thumb with a
+known gap.  It sees that a ``try`` has an ``except`` clause, a bare
+``except:`` included, but it does not compare exception types.  A ``KeyError``
+inside a ``try`` whose only handler is ``except ValueError:`` is therefore
+left alone, although nothing will catch it.  The rule errs on the side of not
+healing.
 
 **Smart errors.**  With ``-X ophis_smart_errors``, an uncaught exception is
 printed as usual and then explained in plain language.  The model reads the
@@ -343,7 +346,7 @@ measurement.
    * - Look for a handler on the stack before attempting recovery
      - no
      - partly, and only after the exception is raised
-     - yes, before anyone is asked, by a rule of thumb with known gaps (see
+     - yes, before anyone is asked, by a rule of thumb with a known gap (see
        live healing above)
    * - Run code against the live names
      - no

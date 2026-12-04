@@ -127,7 +127,9 @@ the exact rule.)  The value is accepted if:
 * the contract is a type, and the value is an instance of it.  As a special
   case, ``float`` also accepts an :class:`int`, as a type checker does; the
   value is not converted, so the program may receive ``1`` where it asked for
-  a float;
+  a float.  A :class:`bool` is the exception in the other direction: ``True``
+  and ``False`` satisfy ``bool`` and never ``int`` or ``float``, because a
+  model that answers ``True`` where a number was asked has not answered;
 * the contract is a union such as ``int | None`` or ``Optional[int]``, and the
   value satisfies one of its members;
 * the contract is a :data:`typing.Literal`, and the value equals one of its
@@ -149,8 +151,15 @@ the exact rule.)  The value is accepted if:
   checked;
 * the contract is any other callable, and calling it with the value returns a
   true value (a predicate); an exception from the predicate rejects the value;
-* the contract is anything else, which is ignored, such as a string,
-  :data:`typing.Any` or a type variable.
+* the contract is :data:`typing.Any`, which accepts every value.
+
+A contract of which no part can be checked is a mistake in the program and is
+not passed over.  A string annotation (``x: "int" = posit ...``, alone or
+inside a container or a union), a type variable, a typing form with nothing to
+check at run time such as ``Final[int]``, and an object that is neither a type
+nor callable all make the posit raise :exc:`TypeError`.  The message names the
+posit and the annotation, and it is raised before the brain is asked, in every
+mode.
 
 The engine asks the brain up to *max_attempts* times, which is 3 by default.
 An attempt fails if the brain raises an exception or declines, or if its code
@@ -495,7 +504,8 @@ hook again.
    ``with`` or ``finally`` block that only cleans up and re-raises does not
    count.  This reads the exception tables of the code objects and sees
    only Python frames; see :func:`caught_by_c_caller`.  A bare ``except:``
-   clause is not recognised.
+   clause and an ``except*`` clause count.  The type that a clause names is
+   not compared with the failure: any ``except`` clause counts as catching.
 
 .. function:: caught_by_c_caller(frame, exception, *, boundary=None)
 

@@ -552,11 +552,44 @@ class VolitionEngineTests(OphisTestCase):
         self.assertIs(volition._check_contract({"usd": 1}, dict[str, float]), True)
         self.assertIs(volition._check_contract(1, float | None), True)
 
-    def test_check_contract_bool_satisfies_float_as_it_satisfies_int(self):
-        # PEP 484 without exceptions: bool is an int, and an int is a float.
-        self.assertIs(volition._check_contract(True, int), True)
-        self.assertIs(volition._check_contract(True, float), True)
-        self.assertIs(volition._check_contract([True], list[float]), True)
+    def test_check_contract_a_bool_is_not_a_number(self):
+        # A model that answers True where a number was asked has not answered:
+        # here a bool satisfies `bool` and nothing numeric, unlike PEP 484.
+        self.assertIs(volition._check_contract(True, int), False)
+        self.assertIs(volition._check_contract(True, float), False)
+        self.assertIs(volition._check_contract([True], list[float]), False)
+        self.assertIs(volition._check_contract({"n": False}, dict[str, int]), False)
+        self.assertIs(volition._check_contract(True, bool), True)
+        self.assertIs(volition._check_contract(True, int | bool), True)
+        self.assertIs(volition._check_contract(True, float | None), False)
+        self.assertIs(volition._check_contract(True, object), True)
+        self.assertIs(volition._check_contract(True, typing.Any), True)
+
+    def test_a_contract_that_cannot_be_checked_is_an_error_not_a_pass(self):
+        T = typing.TypeVar("T")
+        for contract in ("str", "list[int]", T, 5, list["int"], dict[str, "float"],
+                         typing.Optional["int"], typing.Annotated["int", "x"],
+                         tuple["int", ...], typing.Final[int]):
+            with self.subTest(contract=contract):
+                self.assertIsInstance(volition._uncheckable(contract), str)
+        for contract in (None, typing.Any, int, float, list[int], dict[str, float],
+                         int | None, typing.Literal["a", "b"], tuple[int, ...],
+                         tuple[()], typing.Annotated[int, "positive"],
+                         collections.abc.Iterator[int], typing.Callable[[int], str],
+                         (lambda v: v > 3)):
+            with self.subTest(contract=contract):
+                self.assertIsNone(volition._uncheckable(contract))
+
+    def test_a_posit_with_an_uncheckable_contract_raises_before_the_brain_is_asked(self):
+        brain = ScriptedBrain(["42"])
+        _install(brain)
+        with self.assertRaises(TypeError) as caught:
+            volition._resolve_volition("a word", _frame(), [], contract="str")
+        self.assertEqual(brain.calls, 0)
+        message = str(caught.exception)
+        self.assertIn("'a word'", message)
+        self.assertIn("'str'", message)
+        self.assertIn("cannot be checked", message)
 
     def test_check_contract_float_does_not_satisfy_int(self):
         self.assertIs(volition._check_contract(1.0, int), False)

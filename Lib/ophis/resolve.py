@@ -58,23 +58,32 @@ def _region_start(code, target) -> int:
 @functools.lru_cache(maxsize=4096)
 def _handler_catches(code, target, after=None) -> bool:
     """Does the exception handler at `target` catch (a try/except that can
-    swallow), or only clean up and re-raise (with/finally)? A typed/bare except
-    reaches CHECK_EXC_MATCH; a cleanup handler ends in RERAISE. The RERAISE is
+    swallow), or only clean up and re-raise (with/finally)? A typed except
+    reaches CHECK_EXC_MATCH (CHECK_EG_MATCH for `except*`); a bare `except:`
+    has no test to reach, and is known by how it starts: it drops the
+    exception at once (PUSH_EXC_INFO, POP_TOP), which a `finally` or a `with`
+    never does. A cleanup handler ends in RERAISE. The RERAISE is
     itself covered by the enclosing try's table entry, so a cleanup handler is
     followed outward until a handler catches or nothing covers the re-raise:
     `try: with lock: d[k]` / `except KeyError` catches. `after` bounds that
     chase to entries starting after an offset (the `with` that scoped healing);
     an enclosing try that started before it is outside the region.
-    (Bare-except regions read as not-catching, which for a resolve handler
-    means it may heal a failure a bare except would have swallowed.)"""
+    The type an except clause names is not compared with the failure: any
+    except clause counts as catching."""
     seen = set()
     while target not in seen:
         seen.add(target)
         reraise_at = None
+        previous = None
         for ins in dis.get_instructions(code):
             if ins.offset < target:
                 continue
-            if ins.opname == "CHECK_EXC_MATCH":
+            if (previous is not None and previous.offset == target
+                    and previous.opname == "PUSH_EXC_INFO"
+                    and ins.opname == "POP_TOP"):
+                return True               # a bare `except:`
+            previous = ins
+            if ins.opname in ("CHECK_EXC_MATCH", "CHECK_EG_MATCH"):
                 return True
             if ins.opname == "RERAISE":
                 reraise_at = ins.offset
