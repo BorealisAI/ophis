@@ -8,7 +8,7 @@
 """Interpreter/env-driven activation on the fork: posit self-bootstraps its
 resolver (no import), OPHIS_SMART_ERRORS installs the excepthook at startup
 (no code), and OPHIS_LIVE_HEAL installs a process-wide resolve handler that heals
-only would-be-uncaught failures (see docs/findings/live-healing-global.md)."""
+only would-be-uncaught failures."""
 import os
 import subprocess
 import sys

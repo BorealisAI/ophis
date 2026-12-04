@@ -136,7 +136,7 @@ def parse_value(text: str) -> object:
     A reply containing the word DECLINE (any case, quoted or not, anywhere) is
     a decline whatever else it says, and so is a bare None: a missing name or attribute "resolved" to
     None is a non-answer that fails one operation later, with the model asked
-    again (measured in docs/findings/model-eval.md)."""
+    again."""
     text = (text or "").strip()
     if text.startswith("```"):
         text = "\n".join(
@@ -270,7 +270,6 @@ def make_handler(model=None, *, persist=None, root=".", boundary=None):
         #  3. no try/except on the Python chain up to the boundary (EAFP
         #     control flow, the stdlib's dict.get, a caller's handler, a try
         #     inside the with block).
-        # See docs/findings/live-healing-global.md.
         if boundary is None:
             if threading.current_thread() is not threading.main_thread():
                 return None
