@@ -196,6 +196,31 @@ class LicenceTests(OphisTestCase):
         self.assertRegex(text, r"curl -fsSL https://[A-Za-z0-9-]+\.github\.io/"
                                r"[A-Za-z0-9._-]+/install\.sh \| sh")
 
+    def test_readme_table_names_real_switches_and_real_sections(self):
+        text = self.read("README.rst")
+        table = text.split("\nEvery tool and its switch\n---", 1)[1] \
+                    .split("\n\nUsing another model\n---", 1)[0]
+        cmdline = self.read("Doc/using/cmdline.rst")
+        library = self.read("Doc/library/ophis.rst")
+        switches = set(re.findall(r"-X (ophis_\w+)|\b(OPHIS_[A-Z_]+)", table))
+        self.assertGreaterEqual(len(switches), 10)
+        for option, variable in switches:
+            with self.subTest(switch=option or variable):
+                self.assertIn(option or variable, cmdline)
+        for module in re.findall(r"ophis -m (ophis[\w.]*)", table):
+            with self.subTest(module=module):
+                path = self.fork / "Lib" / Path(*module.split("."))
+                self.assertTrue(path.with_suffix(".py").is_file()
+                                or (path / "__main__.py").is_file(), module)
+        # The last cell of each row is a section title of the reference.
+        rows = table.split("\n   * - ")[2:]
+        self.assertGreaterEqual(len(rows), 10)
+        titles = set(library.split("\n"))
+        for row in rows:
+            name = " ".join(row.split("\n     - ")[-1].split())
+            with self.subTest(reference=name):
+                self.assertIn(name, titles)
+
     def test_readme_does_not_pass_ophis_off_as_python(self):
         text = self.prose("README.rst")
         self.assertRegex(text, r"not (endorsed|affiliated)")

@@ -332,4 +332,3 @@ the lines above point at and run the same command again.
 - Using the distribution: https://github.com/Areontar/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst
 - The `ophis` package: https://github.com/Areontar/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst
 - The tooling and its switches: https://github.com/Areontar/ophis/blob/ophis-0.7.0/Tools/ophis/README.md
-- Examples: https://github.com/Areontar/EXAMPLES

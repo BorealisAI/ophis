@@ -201,9 +201,9 @@ option fails safe: `OPHIS_SEALED` is honoured even under `-E` and `-I`, like
 
 The workbench lets an outside operator answer for a live Ophis process that is
 parked at a breakpoint or at a failing operation. Nothing listens inside the
-process: when it parks, it connects out over a Unix socket to a tool (in the
-examples repository, `workbench_mcp.py`) and answers one JSON request
-per line until it is released. The wire format is described at the top of
+process: when it parks, it connects out over a Unix socket to a tool and
+answers one JSON request per line until it is released. The top-level
+`README.rst` has a small tool of this kind. The wire format is described at the top of
 `Lib/ophis/workbench/channel.py`. `OPHIS_WORKBENCH=1` (or `-X ophis_workbench`),
 `python -m ophis.workbench run script.py` or `ophis.workbench.enable()` install
 the breakpoint hook and the failure handler, and that is all they do.
@@ -258,4 +258,4 @@ server).
 
 ## Examples
 
-Examples live in a separate repository, not here.
+The top-level `README.rst` has an example of each feature.

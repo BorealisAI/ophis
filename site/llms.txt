@@ -18,5 +18,4 @@ To install Ophis, follow install.md from top to bottom. It lists the checks to r
 ## Optional
 
 - [Home page](https://Areontar.github.io/ophis/): the same information for people
-- [Examples](https://github.com/Areontar/EXAMPLES): example programs
 - [Source](https://github.com/Areontar/ophis): the fork

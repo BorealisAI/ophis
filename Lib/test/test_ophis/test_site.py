@@ -44,7 +44,6 @@ def _address():
 OWNER, REPO = _address()
 GIT = f"https://github.com/{OWNER}/{REPO}"
 PAGES = f"https://{OWNER}.github.io/{REPO}"
-EXAMPLE = f"https://github.com/{OWNER}/EXAMPLES"
 
 
 def fenced_blocks(text, language):
@@ -332,8 +331,8 @@ class SiteTests(OphisTestCase):
                 seen += 1
                 with self.subTest(file=path.name, url=host + rest):
                     if host == "github.com":
-                        self.assertRegex(rest, "^/" + re.escape(OWNER) + "/(" + re.escape(REPO)
-                                         + r"|EXAMPLES)(/|$|\.git$)")
+                        self.assertRegex(rest, "^/" + re.escape(OWNER) + "/" + re.escape(REPO)
+                                         + r"(/|$|\.git$)")
                     else:
                         self.assertEqual(host, f"{OWNER}.github.io")
                         self.assertRegex(rest, "^/" + re.escape(REPO) + "(/|$)")
@@ -360,8 +359,7 @@ class SiteTests(OphisTestCase):
                     target = link.split("#")[0]
                     self.assertTrue((self.site / target).is_file(), link)
         self.assertGreaterEqual(relative, 2)   # style.css, install.md
-        for link in ("install.md", "llms.txt", "style.css",
-                     EXAMPLE):
+        for link in ("install.md", "llms.txt", "style.css"):
             self.assertIn(link, self.page.links)
 
     def test_index_states_the_requirements(self):
@@ -650,20 +648,18 @@ class PublishingTests(OphisTestCase):
         joined = b"".join(after.values())
         self.assertIn(b"https://acme.github.io/ophis/install.md", joined)
         self.assertIn(b"https://github.com/acme/ophis", joined)
-        self.assertIn(b"https://github.com/acme/EXAMPLES", joined)
         changed = set(out.stdout.split())
         self.assertEqual(changed, {n for n in after if after[n] != before[n]})
         self.assertIn("site/index.html", changed)
         self.assertIn("Doc/using/ophis.rst", changed)
 
-    def test_set_public_address_renames_the_repository_but_not_the_example(self):
+    def test_set_public_address_renames_the_repository(self):
         root = self.copy_tree()
         out = self.run_script("--root", str(root), "acme", "lab.py")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         joined = b"".join(self.snapshot(root).values()).decode("utf-8")
         self.assertIn("https://acme.github.io/lab.py/install.md", joined)
         self.assertIn("https://github.com/acme/lab.py", joined)
-        self.assertIn("https://github.com/acme/EXAMPLES", joined)
         self.assertNotRegex(joined, r"acme(\.github\.io|/)ophis(?![\w-])")
         # The word "ophis" is untouched everywhere else.
         site = self.snapshot(root)["site/install.md"].decode("utf-8")
@@ -716,7 +712,7 @@ class PublishingTests(OphisTestCase):
 
     def test_one_public_address_everywhere(self):
         """Before and after set-public-address.sh, every address names one
-        owner and one repository (and the examples repository, which keeps its name)."""
+        owner and one repository."""
         owners, repos, pages = set(), set(), set()
         for name in self.COPIED:
             source = self.fork / name

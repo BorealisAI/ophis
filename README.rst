@@ -1,16 +1,31 @@
 Ophis 0.7.0, on Python 3.14.7
 =============================
 
-**A Python whose runtime contains a language model.**
+**A runtime harness for Python: a language model inside the interpreter, and
+the tools around it.**
 
 Ophis is a fork of CPython 3.14.7 whose runtime contains a small language
-model, Gemma-4-12B, running inside the Python process.  It adds a
-``posit "<intent>" given <context>`` expression, which asks the model for a
-value described in words, and a hook that lets the model resolve a failing
-operation in place, so the program continues.  Everything else is Python
-3.14.7.
+model, running inside the Python process.  Around the model it builds a
+*runtime harness*: the arrangement that lets a model take part in a running
+program, called by the interpreter itself at the point where the program needs
+a value or an operation has just failed.  Everything else is Python 3.14.7.
 
-`What-if engineering`_ · `Why inside the runtime`_ · `A posit`_ · `What else it does`_ · `Install`_ · `Licence`_
+The model it comes with is Gemma-4-12B, the only one Ophis has been tried
+with.  It is a replaceable part: see `Using another model`_.
+
+The harness comes with these tools:
+
+* ``posit "<intent>" given <context>``, an expression that asks for a value
+  described in words;
+* live healing, which gives a failing operation the value it should have
+  produced, so the program continues;
+* smart errors, which explain an uncaught exception in plain language from the
+  live frames;
+* the workbench, where a failing program parks and a person or an agent
+  outside it inspects it and releases it;
+* sealing, a switch that stops every ``posit`` from asking the model.
+
+`What-if engineering`_ · `Why inside the runtime`_ · `A posit`_ · `What else it does`_ · `Every tool and its switch`_ · `Using another model`_ · `Install`_ · `Licence`_
 
 
 What-if engineering
@@ -276,6 +291,119 @@ where that must not happen.  It is described in ``Doc/using/ophis.rst``.
 
 What the model prints differs from run to run.  The outputs above are what one
 machine printed.
+
+
+Every tool and its switch
+-------------------------
+
+Each tool is off until it is asked for, except ``posit``, which is part of the
+language.  A ``-X`` option goes on the command line, as in
+``ophis -X ophis_live_heal app.py``; a variable goes in the environment.  The
+last column names the section of ``Doc/library/ophis.rst`` that describes the
+tool in full.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 34 30 18
+
+   * - Tool
+     - What it does
+     - How to turn it on
+     - Reference
+   * - ``posit``
+     - asks for a value described in words, checked against the annotation
+     - nothing to turn on: write ``posit "<intent>" given <context>``
+     - Resolving a ``posit`` expression
+   * - Live healing
+     - gives a failing operation the value it should have produced, so the
+       program continues
+     - ``-X ophis_live_heal`` or ``OPHIS_LIVE_HEAL=1``
+     - Live healing
+   * - Smart errors
+     - explains an uncaught exception in plain language
+     - ``-X ophis_smart_errors`` or ``OPHIS_SMART_ERRORS=1``
+     - Smart errors
+   * - Persisting a fix
+     - writes a fix that was checked back to the source file, keeping a backup;
+       ``ophis -m ophis.heal.review`` lists, shows and reverts them
+     - ``-X ophis_persist`` or ``OPHIS_PERSIST=1``
+     - Persisting a heal
+   * - The workbench
+     - parks a failing program so that a person or an agent outside it can
+       inspect it and release it
+     - ``-X ophis_workbench``, ``OPHIS_WORKBENCH=1`` or
+       ``ophis -m ophis.workbench run app.py``;
+       ``-X ophis_disable_workbench`` rules it out
+     - The workbench
+   * - Sealing
+     - stops every ``posit`` from asking the model
+     - ``OPHIS_SEALED=1``
+     - Sealing
+   * - Replay
+     - answers each ``posit`` from a recorded answer, without the model
+     - in code, with ``ProvenanceLog(replay=True)``
+     - Provenance and replay
+   * - Your own brain
+     - puts your code in place of the model for ``posit``
+     - ``OPHIS_BRAIN=module:callable``
+     - The default brain and ``OPHIS_BRAIN``
+   * - Another model
+     - loads another model file, or uses a model object of yours
+     - ``OPHIS_MODEL=PATH`` or ``ophis.runtime.use_model``
+     - Models
+   * - The supervised session
+     - runs an application under supervision, interactively
+     - ``ophis -m ophis.repl MODULE``
+     - Command lines
+   * - Health check
+     - reports on the installation without loading the model
+     - ``ophis -m ophis.doctor``
+     - Command lines
+   * - Model set-up
+     - downloads and checks the model weights, once per installation
+     - ``ophis -m ophis.setup``
+     - Command lines
+
+
+Using another model
+-------------------
+
+Ophis comes with Gemma-4-12B and has been tried with nothing else.  The model
+is a replaceable part all the same, in two ways.
+
+**Another model file.**  ``OPHIS_MODEL``, or ``-X ophis_model=PATH``, names a
+file in GGUF format to load in place of the default.  The prompts stay in
+Gemma's format, so this suits another Gemma file, a smaller one for example.
+
+**Another model altogether.**  ``ophis.runtime.use_model`` sets the model that
+the whole runtime uses.  For ``posit``, the object needs one method, ``chat``:
+it takes a chat transcript and returns text that holds one fenced block of
+Python.  The model below is a stand-in that always gives the same answer; a
+real one would call your model there.
+
+.. code-block:: python
+
+   import ophis.runtime
+
+
+   class MyModel:
+       name = "my-model"
+
+       def chat(self, messages, max_tokens=1024, temperature=0.4):
+           # `messages` is a list of {"role": ..., "content": ...}.
+           return "```python\nlen(words)\n```"
+
+
+   ophis.runtime.use_model(MyModel())
+
+   words = ["a", "b", "c"]
+   count: int = posit "how many words there are" given words
+   print(count)
+
+This prints ``3``, and Gemma is never loaded.  Live healing and smart errors
+ask more of the object: a ``step`` method that can answer with a call to a
+tool.  ``Lib/ophis/harness/model.py`` shows what it takes and returns.  The
+answers are still checked by the same gates whichever model gives them.
 
 
 Install
