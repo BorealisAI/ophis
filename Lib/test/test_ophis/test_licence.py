@@ -34,7 +34,6 @@ SHA256 = {
 # whose every byte is read by something else.
 NO_HEADER = {
     "Lib/test/test_ophis/gemma_prompts.json",   # JSON has no comments
-    "site/llms.txt",                            # an index read by agents
 }
 # Prose: covered by the README and NOTICE, not by a header in each file.
 PROSE = (".md", ".rst")
@@ -193,8 +192,9 @@ class LicenceTests(OphisTestCase):
                      "Changes from CPython"):
             with self.subTest(part=part):
                 self.assertIn(part, text)
-        self.assertRegex(text, r"curl -fsSL https://[A-Za-z0-9-]+\.github\.io/"
-                               r"[A-Za-z0-9._-]+/install\.sh \| sh")
+        self.assertRegex(text, r"curl -fsSL https://raw\.githubusercontent\.com/"
+                               r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/ophis-[0-9.]+/"
+                               r"Tools/ophis/bootstrap\.sh \| sh")
 
     def test_readme_table_names_real_switches_and_real_sections(self):
         text = self.read("README.rst")
@@ -240,10 +240,6 @@ class LicenceTests(OphisTestCase):
         self.assertIn(".. _ophis-licence:", text)
         self.assertIn("GNU Lesser General Public License", text)
         self.assertIn("LICENSE-PYTHON", text)
-
-    def test_the_page_names_the_licence(self):
-        text = self.prose("site/index.html")
-        self.assertIn("LGPL-3.0", text)
 
 
 if __name__ == "__main__":

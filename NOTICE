@@ -78,7 +78,7 @@ Ophis makes these changes to CPython 3.14.7:
   Python process.
 * The standard-library package `ophis`, with its tests in `test.test_ophis`.
 * Documentation of all of the above, the install tooling in `Tools/ophis`,
-  the public page in `site`, two workflows, and this notice and the README.
+  one workflow, and this notice and the README.
 * Python's `LICENSE` file is renamed `LICENSE-PYTHON`; its text is unchanged.
 * The CPython project's Dependabot configuration, `.github/dependabot.yml`,
   is removed: it updates that project's development tools.

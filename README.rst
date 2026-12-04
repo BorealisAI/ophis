@@ -414,15 +414,14 @@ silicon, 12 GB of free disk and, to run the model, 16 GB of memory; nothing
 else has been tested.  One command builds it and puts it, with its model, in
 ``~/.ophis``.  It never uses ``sudo`` and never asks a question::
 
-   curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 From a checkout, ``Tools/ophis/install.sh`` does the same.  To remove it,
 run ``~/.ophis/bin/ophis-uninstall --yes``.
 
-The page at https://Areontar.github.io/ophis/ covers installing, configuring,
-using it with uv, and removing it.  Coding agents should read
-https://Areontar.github.io/ophis/install.md, or ``site/install.md`` in a
-checkout.
+``Tools/ophis/INSTALL.md`` is the install step by step, written so that a
+coding agent can follow it too.  ``Doc/using/ophis.rst`` covers configuring,
+using Ophis with uv, checking an installation and removing it.
 
 
 Where things are
@@ -438,10 +437,8 @@ Where things are
    The package and its tests (``./python.exe -m test test_ophis``).
 
 ``Tools/ophis``
-   The build, install and uninstall scripts.
-
-``site``
-   The public page.
+   The build, install and uninstall scripts, and ``INSTALL.md``, the install
+   step by step.
 
 
 Changes from CPython
@@ -455,7 +452,7 @@ Changes from CPython
   ``Python 3.14.7 (Ophis 0.7.0)``.
 * An extension module that runs a language model inside the process, and the
   standard-library package ``ophis`` that uses it.
-* Documentation, install tooling and the public page.
+* Documentation and install tooling.
 
 The file ``NOTICE`` has the full summary.  The branch ``v3.14.7-ophis`` starts
 at CPython's tag ``v3.14.7``, so ``git diff v3.14.7`` shows every change.

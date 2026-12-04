@@ -8,8 +8,8 @@
 # SPDX-License-Identifier: LGPL-3.0-only
 # Ophis bootstrap: fetch the release source, then run its installer.
 #
-#   curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
-#   curl -fsSL https://Areontar.github.io/ophis/install.sh | sh -s -- --no-model
+#   curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh -s -- --no-model
 #
 # Clones https://github.com/Areontar/ophis at tag ophis-0.7.0 (shallow) into
 # PREFIX/src, unless a checkout is already there, then runs
@@ -26,7 +26,7 @@ main() {
     unset CDPATH
     tag=ophis-0.7.0
     repo=https://github.com/Areontar/ophis
-    retry='curl -fsSL https://Areontar.github.io/ophis/install.sh | sh -s --'
+    retry='curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh -s --'
 
     fail() {  # fail REASON FIX
         printf 'OPHIS-INSTALL FAILED stage=preflight reason=%s fix="%s"\n' "$1" "$2"

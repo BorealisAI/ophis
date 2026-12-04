@@ -76,8 +76,8 @@ The same in one line, through the bootstrap script, which does the clone for
 you:
 
 ```sh
-curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
-curl -fsSL https://Areontar.github.io/ophis/install.sh | sh -s -- --preflight-only
+curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh -s -- --preflight-only
 ```
 
 Options (all optional; `~/.ophis/src/Tools/ophis/install.sh --help` lists them):

@@ -10,17 +10,18 @@
 #
 #   set-public-address.sh [--root DIR] OWNER [REPO]
 #
-# Until the project has a public home, the site, the top-level README, the
-# reference page, the tooling README and the two Ophis workflows say `OWNER` where the GitHub account goes:
+# Until the project has a public home, the top-level README, the reference
+# page, the tooling README, the install guide, the bootstrap script and the
+# Ophis workflow say `OWNER` where the GitHub account goes:
 #
-#   https://github.com/OWNER/ophis       https://OWNER.github.io/ophis
-#   https://github.com/OWNER/EXAMPLES
+#   https://github.com/OWNER/ophis
+#   https://raw.githubusercontent.com/OWNER/ophis
 #
-# This replaces `OWNER` in the forms `github.com/OWNER/` and `OWNER.github.io`
-# with the given account name.  With REPO it also renames the repository, in
-# `github.com/<owner>/ophis` and `<owner>.github.io/ophis`.  The name of the
-# example repository keeps its name, and the word "ophis" is
-# changed nowhere else.
+# This replaces `OWNER` in the forms `github.com/OWNER/` and
+# `raw.githubusercontent.com/OWNER/` with the given account name.  With REPO it
+# also renames the repository, in `github.com/<owner>/ophis` and
+# `raw.githubusercontent.com/<owner>/ophis`.  The word "ophis" is changed
+# nowhere else.
 #
 # It prints the files it changed, one per line, and changes nothing when
 # there is nothing to change, so a second run with the same arguments prints
@@ -67,15 +68,15 @@ fi
 
 # Dots in OWNER are literal in the replacement text but must be escaped in a
 # pattern.  The repository name is replaced only when it ends there: a following
-# letter, digit, `_` or `-` (as in `ophis-x`), or a dot and then one of
+# letter, digit, `_` or `-` (as in `ophis-next`), or a dot and then one of
 # those (as in `ophis.py`), means it is another name; `.git` and a final dot
 # do end it.
 owner_re=$(printf '%s' "$owner" | sed 's/\./\\./g')
 rewrite() {
     sed -E -e "s#github\.com/OWNER/#github.com/$owner/#g" \
-           -e "s#OWNER\.github\.io#$owner.github.io#g" \
+           -e "s#raw\.githubusercontent\.com/OWNER/#raw.githubusercontent.com/$owner/#g" \
            ${repo:+-e "s#(github\.com/$owner_re/)ophis(\.git|\.?[^A-Za-z0-9_.-]|\.?\$)#\1$repo\2#g"} \
-           ${repo:+-e "s#($owner_re\.github\.io/)ophis(\.git|\.?[^A-Za-z0-9_.-]|\.?\$)#\1$repo\2#g"} \
+           ${repo:+-e "s#(raw\.githubusercontent\.com/$owner_re/)ophis(\.git|\.?[^A-Za-z0-9_.-]|\.?\$)#\1$repo\2#g"} \
            "$1"
 }
 
@@ -96,12 +97,12 @@ process() {
     fi
 }
 
-for f in "$root"/site/* \
-         "$root/README.rst" \
+for f in "$root/README.rst" \
          "$root/Doc/using/ophis.rst" \
          "$root/Tools/ophis/README.md" \
-         "$root/.github/workflows/ophis-install.yml" \
-         "$root/.github/workflows/ophis-pages.yml"; do
+         "$root/Tools/ophis/INSTALL.md" \
+         "$root/Tools/ophis/bootstrap.sh" \
+         "$root/.github/workflows/ophis-install.yml"; do
     process "$f"
 done
 exit 0

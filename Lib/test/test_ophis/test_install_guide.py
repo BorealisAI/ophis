@@ -5,21 +5,19 @@
 # LICENSE file in the root directory of this source tree.
 #
 # SPDX-License-Identifier: LGPL-3.0-only
-"""The public page in site/, held to the scripts it describes.
+"""The install guide and the bootstrap script, held to the scripts they describe.
 
-The page and install.md are read by people and by coding agents, who run the
-commands they show without checking them first.  These tests tie every option,
-stage, exit code, reason and check name on the page to the scripts and modules
-that define them, so the page cannot drift from the code unnoticed."""
+Tools/ophis/INSTALL.md is read by people and by coding agents, who run the
+commands it shows without checking them first.  These tests tie every option,
+stage, exit code, reason and check name in it to the scripts and modules that
+define them, so the guide cannot drift from the code unnoticed."""
 import ast
-import html
 import os
 import re
 import shutil
 import subprocess
 import sysconfig
 import unittest
-from html.parser import HTMLParser
 from pathlib import Path
 
 import ophis
@@ -29,11 +27,11 @@ from test.test_ophis.support import OphisTestCase
 def _address():
     """The (owner, repository) the tree names: the placeholders before
     set-public-address.sh has run, the real ones after.  Read from the clone
-    line of site/install.md; test_one_public_address_everywhere checks that
+    line of Tools/ophis/INSTALL.md; test_one_public_address_everywhere checks that
     every other file agrees."""
     srcdir = sysconfig.get_config_var("srcdir")
     if sysconfig.is_python_build() and srcdir:
-        text = (Path(srcdir) / "site" / "install.md").read_text(encoding="utf-8")
+        text = (Path(srcdir) / "Tools" / "ophis" / "INSTALL.md").read_text(encoding="utf-8")
         match = re.search(r"git clone [^\n]*? https://github\.com/"
                           r"([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+) ", text)
         if match:
@@ -43,7 +41,8 @@ def _address():
 
 OWNER, REPO = _address()
 GIT = f"https://github.com/{OWNER}/{REPO}"
-PAGES = f"https://{OWNER}.github.io/{REPO}"
+RAW = f"https://raw.githubusercontent.com/{OWNER}/{REPO}"
+BOOTSTRAP = f"{RAW}/ophis-{ophis.__version__}/Tools/ophis/bootstrap.sh"
 
 
 def fenced_blocks(text, language):
@@ -76,53 +75,18 @@ def command_lines(block):
     return lines
 
 
-class _PageParser(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.links = []
-        self.ids = set()
-        self.code = []
-        self._in_pre = 0
-        self._buffer = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if "id" in attrs:
-            self.ids.add(attrs["id"])
-        for name in ("href", "src"):
-            if name in attrs:
-                self.links.append(attrs[name])
-        if tag == "pre":
-            self._in_pre += 1
-            self._buffer = []
-
-    def handle_endtag(self, tag):
-        if tag == "pre" and self._in_pre:
-            self._in_pre -= 1
-            self.code.append("".join(self._buffer))
-
-    def handle_data(self, data):
-        if self._in_pre:
-            self._buffer.append(data)
-
-
 @unittest.skipUnless(sysconfig.is_python_build(),
-                     "the site is only in a source tree, "
+                     "the install guide is only in a source tree, "
                      "and this Python is not running from one")
-class SiteTests(OphisTestCase):
+class InstallGuideTests(OphisTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         cls.fork = Path(sysconfig.get_config_var("srcdir")).resolve()
-        cls.site = cls.fork / "site"
         cls.tools = cls.fork / "Tools" / "ophis"
-        cls.install_md = (cls.site / "install.md").read_text(encoding="utf-8")
-        cls.index = (cls.site / "index.html").read_text(encoding="utf-8")
+        cls.install_md = (cls.tools / "INSTALL.md").read_text(encoding="utf-8")
         cls.installer = (cls.tools / "install.sh").read_text(encoding="utf-8")
-        cls.bootstrap = (cls.site / "install.sh").read_text(encoding="utf-8")
-        parser = _PageParser()
-        parser.feed(cls.index)
-        cls.page = parser
+        cls.bootstrap = (cls.tools / "bootstrap.sh").read_text(encoding="utf-8")
 
     # ------------------------------------------------------------ helpers
 
@@ -147,8 +111,8 @@ class SiteTests(OphisTestCase):
         for line in lines:
             if "uninstall" in line:
                 command = "uninstall"
-            elif "install.sh" in line:
-                command = "install"
+            elif "install.sh" in line or "bootstrap.sh" in line:
+                command = "install"      # the bootstrap passes its options on
             elif "ophis.doctor" in line:
                 command = "doctor"
             elif "ophis.setup" in line:
@@ -222,12 +186,6 @@ class SiteTests(OphisTestCase):
         named = set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", self.install_md))
         self.assertGreater(len(named & known), 10)
         self.assertEqual(named - known - others, set())
-
-    def test_every_flag_shown_in_index_html_exists_in_the_scripts(self):
-        known = self.known_flags()
-        lines = [line for block in self.page.code
-                 for line in command_lines(html.unescape(block))]
-        self.assertGreater(self.check_flags(lines, known, "index.html"), 3)
 
     def test_failure_table_matches_the_installer(self):
         documented = {(stage, code) for stage, (code, _) in self.table_rows().items()}
@@ -321,90 +279,50 @@ class SiteTests(OphisTestCase):
     def test_placeholders_are_the_only_form_of_the_public_address(self):
         url = re.compile(r"https?://([^/\s\"'<>)`]+)(/[^\s\"'<>)`]*)?")
         seen = 0
-        for path in sorted(self.site.rglob("*")):
-            if not path.is_file():
-                continue
-            text = path.read_text(encoding="utf-8")
+        for name in ("INSTALL.md", "bootstrap.sh"):
+            text = (self.tools / name).read_text(encoding="utf-8")
             for host, rest in url.findall(text):
                 if "github" not in host:
                     continue
                 seen += 1
-                with self.subTest(file=path.name, url=host + rest):
-                    if host == "github.com":
-                        self.assertRegex(rest, "^/" + re.escape(OWNER) + "/" + re.escape(REPO)
-                                         + r"(/|$|\.git$)")
-                    else:
-                        self.assertEqual(host, f"{OWNER}.github.io")
-                        self.assertRegex(rest, "^/" + re.escape(REPO) + "(/|$)")
+                with self.subTest(file=name, url=host + rest):
+                    self.assertIn(host, ("github.com", "raw.githubusercontent.com"))
+                    self.assertRegex(rest, "^/" + re.escape(OWNER) + "/" + re.escape(REPO)
+                                     + r"(/|$|\.git$)")
         self.assertGreater(seen, 3)
 
     def test_bootstrap_is_valid_sh_and_pins_the_release_tag(self):
-        out = subprocess.run(["sh", "-n", str(self.site / "install.sh")],
+        out = subprocess.run(["sh", "-n", str(self.tools / "bootstrap.sh")],
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("ophis-" + ophis.__version__, self.bootstrap)
         self.assertIn(GIT, self.bootstrap)
         self.assertIn("ophis-" + ophis.__version__, self.install_md)
 
-    def test_index_links_resolve_to_files_in_site(self):
-        relative = 0
-        for link in self.page.links:
-            with self.subTest(link=link):
-                if link.startswith("#"):
-                    self.assertIn(link[1:], self.page.ids)
-                elif re.match(r"^[a-z]+:", link):
-                    self.assertRegex(link, r"^https://")
-                else:
-                    relative += 1
-                    target = link.split("#")[0]
-                    self.assertTrue((self.site / target).is_file(), link)
-        self.assertGreaterEqual(relative, 2)   # style.css, install.md
-        for link in ("install.md", "llms.txt", "style.css"):
-            self.assertIn(link, self.page.links)
+    def test_the_one_line_install_fetches_the_bootstrap_at_the_release_tag(self):
+        # The script comes straight from the repository, at the tag, and names
+        # that same address when it fails.
+        line = f"curl -fsSL {BOOTSTRAP} | sh"
+        for name in ("README.rst", "Doc/using/ophis.rst", "Tools/ophis/README.md",
+                     "Tools/ophis/INSTALL.md", "Tools/ophis/bootstrap.sh"):
+            with self.subTest(file=name):
+                self.assertIn(line, (self.fork / name).read_text(encoding="utf-8"))
+        self.assertIn(f"retry='{line} -s --'", self.bootstrap)
 
-    def test_index_states_the_requirements(self):
+    def test_install_md_states_the_requirements(self):
         # The time and sizes are replaced by measured ones on publish day,
         # so only their shape is fixed here.
-        self.assertRegex(self.index, r"\d+ to \d+ minutes")
-        self.assertRegex(self.index, r"\d+(\.\d+)? GB without the model")
-        for text in ("16 GB", "12 GB", "Apple",
-                     f"Install Ophis by following {PAGES}/install.md",
-                     f"curl -fsSL {PAGES}/install.sh | sh"):
+        self.assertRegex(self.install_md, r"\d+ to \d+ minutes")
+        for text in ("16 GB", "Apple"):
             with self.subTest(text=text):
-                self.assertIn(text, self.index)
-
-    def test_index_has_the_sections(self):
-        headings = [html.unescape(h) for h in
-                    re.findall(r"<h2[^>]*>(.*?)</h2>", self.index, re.S)]
-        for name in ("Install", "Configure", "Use", "Remove", "uv"):
-            with self.subTest(name=name):
-                self.assertIn(name, headings)
-
-    def test_index_has_no_script_and_no_outside_resources(self):
-        self.assertNotIn("<script", self.index.lower())
-        css = (self.site / "style.css").read_text(encoding="utf-8")
-        self.assertNotIn("@import", css)
-        self.assertNotRegex(css, r"url\(")
-        for link in self.page.links:
-            if link.startswith("https://"):
-                # Only <a href> may point outside; nothing is loaded from there.
-                self.assertNotRegex(self.index, r'<(link|img|script)[^>]+'
-                                    + re.escape(link))
-
-    def test_llms_txt_points_at_install_md_first(self):
-        text = (self.site / "llms.txt").read_text(encoding="utf-8")
-        self.assertTrue(text.startswith("# Ophis\n"))
-        self.assertRegex(text, r"(?m)^> ")
-        links = re.findall(r"\]\(([^)]+)\)", text)
-        self.assertTrue(links)
-        self.assertEqual(links[0], f"{PAGES}/install.md")
+                self.assertIn(text, self.install_md)
 
 
 @unittest.skipUnless(sysconfig.is_python_build(),
-                     "the site is only in a source tree, "
+                     "the install guide is only in a source tree, "
                      "and this Python is not running from one")
 class BootstrapTests(OphisTestCase):
-    """site/install.sh, run with a stub git and a stub checkout."""
+    """Tools/ophis/bootstrap.sh, run with a stub git and a stub checkout."""
 
     def setUp(self):
         super().setUp()
@@ -451,7 +369,7 @@ class BootstrapTests(OphisTestCase):
         full_env = {"HOME": str(self.home),
                     "PATH": path or f"{self.uname_bin}:{self.bin}:/usr/bin:/bin"}
         full_env.update(env or {})
-        return subprocess.run(["sh", str(self.fork / "site" / "install.sh"), *args],
+        return subprocess.run(["sh", str(self.fork / "Tools" / "ophis" / "bootstrap.sh"), *args],
                               env=full_env, capture_output=True, text=True,
                               timeout=60, stdin=subprocess.DEVNULL)
 
@@ -568,16 +486,16 @@ class BootstrapTests(OphisTestCase):
 
 
 @unittest.skipUnless(sysconfig.is_python_build(),
-                     "the site is only in a source tree, "
+                     "the install guide is only in a source tree, "
                      "and this Python is not running from one")
 class PublishingTests(OphisTestCase):
     """The reference pages, the workflows and set-public-address.sh."""
 
     # Every file the script may change, relative to the fork root.
-    COPIED = ("site", "README.rst", "Doc/using/ophis.rst",
-              "Tools/ophis/README.md",
-              ".github/workflows/ophis-install.yml",
-              ".github/workflows/ophis-pages.yml")
+    COPIED = ("README.rst", "Doc/using/ophis.rst",
+              "Tools/ophis/README.md", "Tools/ophis/INSTALL.md",
+              "Tools/ophis/bootstrap.sh",
+              ".github/workflows/ophis-install.yml")
 
     @classmethod
     def setUpClass(cls):
@@ -585,7 +503,7 @@ class PublishingTests(OphisTestCase):
         cls.fork = Path(sysconfig.get_config_var("srcdir")).resolve()
         cls.script = cls.fork / "Tools" / "ophis" / "set-public-address.sh"
         cls.workflows = cls.fork / ".github" / "workflows"
-        cls.install_md = (cls.fork / "site" / "install.md").read_text(encoding="utf-8")
+        cls.install_md = (cls.fork / "Tools" / "ophis" / "INSTALL.md").read_text(encoding="utf-8")
         cls.using = (cls.fork / "Doc" / "using" / "ophis.rst").read_text(encoding="utf-8")
 
     def copy_tree(self):
@@ -613,13 +531,11 @@ class PublishingTests(OphisTestCase):
                 continue
             text = path.read_text(encoding="utf-8")
             text = re.sub(rf"(github\.com/){owner}/", r"\1OWNER/", text)
-            text = re.sub(rf"{owner}(\.github\.io)", r"OWNER\1", text)
+            text = re.sub(rf"(raw\.githubusercontent\.com/){owner}/", r"\1OWNER/", text)
             if REPO != "ophis":
                 end = r"(\.git|\.?[^A-Za-z0-9_.-]|\.?$)"
                 text = re.sub(rf"(OWNER/){re.escape(REPO)}{end}", r"\1ophis\2",
                               text, flags=re.M)
-                text = re.sub(rf"(OWNER\.github\.io/){re.escape(REPO)}{end}",
-                              r"\1ophis\2", text, flags=re.M)
             path.write_text(text, encoding="utf-8")
 
     def run_script(self, *args, tmpdir=None):
@@ -646,11 +562,13 @@ class PublishingTests(OphisTestCase):
             with self.subTest(file=name):
                 self.assertTrue(b"OWNER" not in data, name)
         joined = b"".join(after.values())
-        self.assertIn(b"https://acme.github.io/ophis/install.md", joined)
+        self.assertIn(b"https://raw.githubusercontent.com/acme/ophis/ophis-0.7.0/"
+                      b"Tools/ophis/bootstrap.sh", joined)
         self.assertIn(b"https://github.com/acme/ophis", joined)
         changed = set(out.stdout.split())
         self.assertEqual(changed, {n for n in after if after[n] != before[n]})
-        self.assertIn("site/index.html", changed)
+        self.assertIn("Tools/ophis/INSTALL.md", changed)
+        self.assertIn("Tools/ophis/bootstrap.sh", changed)
         self.assertIn("Doc/using/ophis.rst", changed)
 
     def test_set_public_address_renames_the_repository(self):
@@ -658,13 +576,14 @@ class PublishingTests(OphisTestCase):
         out = self.run_script("--root", str(root), "acme", "lab.py")
         self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         joined = b"".join(self.snapshot(root).values()).decode("utf-8")
-        self.assertIn("https://acme.github.io/lab.py/install.md", joined)
+        self.assertIn("https://raw.githubusercontent.com/acme/lab.py/ophis-0.7.0/"
+                      "Tools/ophis/bootstrap.sh", joined)
         self.assertIn("https://github.com/acme/lab.py", joined)
-        self.assertNotRegex(joined, r"acme(\.github\.io|/)ophis(?![\w-])")
+        self.assertNotRegex(joined, r"(github\.com|githubusercontent\.com)/acme/ophis(?![\w-])")
         # The word "ophis" is untouched everywhere else.
-        site = self.snapshot(root)["site/install.md"].decode("utf-8")
-        self.assertIn("~/.ophis/bin/ophis", site)
-        self.assertIn("ophis-0.7.0", site)
+        guide = self.snapshot(root)["Tools/ophis/INSTALL.md"].decode("utf-8")
+        self.assertIn("~/.ophis/bin/ophis", guide)
+        self.assertIn("ophis-0.7.0", guide)
 
     def test_set_public_address_is_idempotent(self):
         for args in (("acme",), ("acme", "lab"), ("acme", "ophis.py")):
@@ -705,7 +624,7 @@ class PublishingTests(OphisTestCase):
 
     def test_set_public_address_keeps_file_modes(self):
         root = self.copy_tree()
-        path = root / "site" / "install.sh"
+        path = root / "Tools" / "ophis" / "bootstrap.sh"
         mode = path.stat().st_mode
         self.run_script("--root", str(root), "acme")
         self.assertEqual(path.stat().st_mode, mode)
@@ -713,7 +632,7 @@ class PublishingTests(OphisTestCase):
     def test_one_public_address_everywhere(self):
         """Before and after set-public-address.sh, every address names one
         owner and one repository."""
-        owners, repos, pages = set(), set(), set()
+        owners, repos = set(), set()
         for name in self.COPIED:
             source = self.fork / name
             paths = [p for p in sorted(source.rglob("*")) if p.is_file()] \
@@ -723,20 +642,18 @@ class PublishingTests(OphisTestCase):
                 for owner, repo in re.findall(
                         r"github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)", text):
                     owners.add(owner)
-                    if not repo.startswith("EXAMPLES"):
-                        repos.add(re.sub(r"\.git$", "", repo).rstrip("."))
+                    repos.add(re.sub(r"\.git$", "", repo).rstrip("."))
                 for owner, repo in re.findall(
-                        r"https://([A-Za-z0-9-]+)\.github\.io/([A-Za-z0-9._-]+)", text):
+                        r"raw\.githubusercontent\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)", text):
                     owners.add(owner)
-                    pages.add(repo.rstrip("."))
+                    repos.add(repo.rstrip("."))
         self.assertEqual(owners, {OWNER})
         self.assertEqual(repos, {REPO})
-        self.assertEqual(pages, {REPO})
 
     # ------------------------------------------------ the reference page
 
     def test_using_doc_shows_the_same_install_command_as_install_md(self):
-        for text in (f"curl -fsSL {PAGES}/install.sh | sh",
+        for text in (f"curl -fsSL {BOOTSTRAP} | sh",
                      "git clone --depth 1 --branch ophis-0.7.0 "
                      f"{GIT} ~/.ophis/src",
                      "~/.ophis/src/Tools/ophis/install.sh --preflight-only",
@@ -794,14 +711,12 @@ class PublishingTests(OphisTestCase):
                 self.assertRegex(use, r"^actions/[a-z-]+@v\d+$")
         return uses
 
-    def test_workflows_are_valid_yaml_with_the_expected_triggers(self):
+    def test_the_workflow_is_valid_yaml_with_the_expected_triggers(self):
         install = self.workflow("ophis-install.yml")
-        pages = self.workflow("ophis-pages.yml")
-        for text in (install, pages):
-            self.assertNotIn("\t", text)
-            self.assertRegex(text, r"(?m)^name: \S")
-            self.assertRegex(text, r"(?m)^on:$")
-            self.assertRegex(text, r"(?m)^jobs:$")
+        self.assertNotIn("\t", install)
+        self.assertRegex(install, r"(?m)^name: \S")
+        self.assertRegex(install, r"(?m)^on:$")
+        self.assertRegex(install, r"(?m)^jobs:$")
         # install: by hand, and on a release tag
         self.assertRegex(install, r"(?m)^  workflow_dispatch:")
         self.assertRegex(install, r"(?m)^  push:\n    tags:\n      - 'ophis-\*'")
@@ -823,22 +738,10 @@ class PublishingTests(OphisTestCase):
         self.assertIn("zshrc", install[:install.index("name: Install\n")])
         self.assertIn('cmp "$RUNNER_TEMP/zshrc.before" "$RUNNER_TEMP/zshrc.after"',
                       uninstall)
-        # pages: the default branch, only when site/ changes, or by hand
-        self.assertRegex(pages, r"(?m)^  workflow_dispatch:")
-        self.assertRegex(pages, r"(?m)^  push:\n    branches: \[v3.14.7-ophis\]\n"
-                                r"    paths:\n      - 'site/\*\*'")
-        self.assertRegex(pages, r"(?m)^permissions:\n  contents: read\n"
-                                r"  pages: write\n  id-token: write$")
-        self.assertRegex(pages, r"(?m)^\s+name: github-pages$")
-        self.assertRegex(pages, r"(?m)^\s+path: site$")
-        uses = self.check_actions(pages)
-        for action in ("checkout", "configure-pages", "upload-pages-artifact",
-                       "deploy-pages"):
-            self.assertTrue(any(u.startswith(f"actions/{action}@") for u in uses), action)
         self.check_actions(install)
 
-    def test_the_workflows_do_not_run_on_every_push_or_pull_request(self):
-        for name in ("ophis-install.yml", "ophis-pages.yml"):
+    def test_the_workflow_does_not_run_on_every_push_or_pull_request(self):
+        for name in ("ophis-install.yml",):
             text = self.workflow(name)
             with self.subTest(name=name):
                 self.assertNotIn("pull_request", text)

@@ -23,9 +23,9 @@ run it in the background. The interpreter's run-time `OPHIS_*` variables
     ~/.ophis/src/Tools/ophis/install.sh --preflight-only
     ~/.ophis/src/Tools/ophis/install.sh
 
-The same through the bootstrap script in `site/install.sh`:
+The same through the bootstrap script, `bootstrap.sh` in this directory:
 
-    curl -fsSL https://Areontar.github.io/ophis/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/Areontar/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 Use it with uv by giving the path to the interpreter:
 
@@ -46,16 +46,16 @@ options) ends with one of `OPHIS-UNINSTALL OK prefix=<dir>`,
 `OPHIS-UNINSTALL FAILED reason=<short>` (exit 1, a step of the removal
 failed). It removes only the shell-file PATH line of the prefix it removes.
 The reference page is
-`Doc/using/ophis.rst`; the public page and the plain-text instructions for
-coding agents are in `site/`.
+`Doc/using/ophis.rst`; `INSTALL.md` in this directory is the install step by
+step, for people and for coding agents.
 
 ## The public address
 
 Until the project is public, the account name in its address is a placeholder;
-`set-public-address.sh ACCOUNT [REPO]` replaces it in `site/`, `Doc/using/ophis.rst`,
-this file and the two workflows (`.github/workflows/ophis-install.yml`, which
-installs Ophis on a macOS runner, and `ophis-pages.yml`, which publishes
-`site/`). It prints the files it changed and is safe to run twice.
+`set-public-address.sh ACCOUNT [REPO]` replaces it in `README.rst`,
+`Doc/using/ophis.rst`, this file, `INSTALL.md`, `bootstrap.sh` and the workflow
+`.github/workflows/ophis-install.yml`, which installs Ophis on a macOS runner.
+It prints the files it changed and is safe to run twice.
 
 ## Build
 
