@@ -58,3 +58,14 @@ class HarnessPositTests(OphisTestCase):
         self.assertTrue(result.ok)
         self.assertIn("class Widget", result.content)
         brain.unbind_scope()
+
+    def test_the_goal_tells_the_model_of_an_earlier_rejected_answer(self):
+        from ophis.events import VolitionPoint
+        brain = HarnessPositBrain(ScriptedModel([]))
+        first = brain._goal(VolitionPoint(intent="a widget", qualname="f"))
+        self.assertNotIn("rejected", first.lower())
+        again = brain._goal(VolitionPoint(
+            intent="a widget", qualname="f",
+            rejections=(("Widget(size='big')", "the contract check returned false for it"),)))
+        self.assertIn("Widget(size='big')", again)
+        self.assertIn("the contract check returned false for it", again)

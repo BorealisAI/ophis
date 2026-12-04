@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import inspect
 
-from ophis.brains.llm import extract_code_block
+from ophis.brains.llm import describe_rejections, extract_code_block
 from ophis.harness.app import Application, run_app
 from ophis.harness.model import Model
 from ophis.harness.tools import Tool, ToolRegistry
@@ -106,7 +106,8 @@ class HarnessPositBrain:
             "Write Python code that produces the value this program needs at a posit site.\n"
             f"Intent: {point.intent}\n"
             f"The value must satisfy this contract: {describe_contract(self._contract)}\n"
-            f"Names in scope with their shapes: {point.shapes}\n\n"
+            f"Names in scope with their shapes: {point.shapes}\n"
+            f"{describe_rejections(point)}\n"
             "Before writing code, use the tools to learn the exact structure and constraints: "
             "read the source of any class you must construct and read the contract's source, so "
             "your value is valid on the first attempt. Call one tool per step.\n\n"

@@ -82,11 +82,17 @@ class VolitionPoint:
     on-demand by whoever reads `point.contract` (`LLMBrain.decide`), not
     precomputed into a field.
 
+    `rejections` is the history of this one resolution: one `(code, reason)`
+    pair for each earlier attempt whose code the engine refused, oldest first.
+    It is empty on the first attempt. The engine asks the same brain again
+    after a rejection, and without this the brain would be asked the same
+    question with nothing to tell it what was wrong with its last answer.
+
     Field order matches the brief's `VolitionPoint(intent, qualname, context,
-    contract=None)` exactly -- `contract` is positional slot 4. `local_vars`
-    and `shapes` are appended last (also defaulted), in ADDITION order, so a
-    positional 4th/5th/6th argument can never silently bind to the wrong
-    field.
+    contract=None)` exactly -- `contract` is positional slot 4. `local_vars`,
+    `shapes` and `rejections` are appended last (also defaulted), in ADDITION
+    order, so a positional 4th/5th/6th argument can never silently bind to the
+    wrong field.
     """
 
     intent: str
@@ -95,6 +101,7 @@ class VolitionPoint:
     contract: object = None  # a type, a predicate callable, or None
     local_vars: dict[str, str] = field(default_factory=dict)
     shapes: dict[str, str] = field(default_factory=dict)  # name -> its programmatic shape
+    rejections: tuple[tuple[str, str], ...] = ()  # (code, why it was refused), oldest first
 
 
 def capture_exception(exc: BaseException, app_root: str) -> ExceptionEvent:

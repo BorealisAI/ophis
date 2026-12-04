@@ -64,6 +64,31 @@ to declare -- and don't invent fields or methods not shown in the shapes. Don't
 import anything, don't call eval/exec/open, and don't touch dunder attributes."""
 
 
+# How much of a refused answer goes back into the prompt. A model that wrote
+# a long wrong answer must not get a prompt so long that the question is lost.
+_REJECTIONS_SHOWN = 2
+_REJECTED_CODE_CHARS = 1200
+_REJECTION_REASON_CHARS = 400
+
+
+def describe_rejections(point) -> str:
+    """The part of a prompt that tells the model about its earlier answers to
+    this same posit that were refused: the code and the reason, for the last
+    few. Empty on a first attempt."""
+    rejections = tuple(getattr(point, "rejections", ()) or ())
+    if not rejections:
+        return ""
+    lines = ["Earlier answers to this posit were rejected. Do not repeat them; "
+             "write code that avoids what was wrong:"]
+    for code, why in rejections[-_REJECTIONS_SHOWN:]:
+        code = str(code)
+        if len(code) > _REJECTED_CODE_CHARS:
+            code = code[:_REJECTED_CODE_CHARS] + "\n# ... (cut)"
+        lines.append(f"```python\n{code}\n```")
+        lines.append(f"Rejected because {str(why)[:_REJECTION_REASON_CHARS]}")
+    return "\n".join(lines) + "\n"
+
+
 def extract_code_block(text: str) -> str | None:
     match = _FENCE.search(text)
     return match.group(1) if match else None
@@ -225,6 +250,7 @@ class LLMBrain:
             "Names already in scope (with their shapes) -- available variables, not "
             f"parameters to declare:\n{shapes}\n"
             f"Their current values (for reference):\n{values}\n"
+            f"{describe_rejections(point)}"
             "Reply per the system prompt: a single expression, or statements binding `result`."
         )
         messages = [

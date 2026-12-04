@@ -125,3 +125,42 @@ class LLMBrainTests(OphisTestCase):
 
         # The intent itself is still present, phrased as an ask.
         self.assertIn("a function of the hero", sent)
+
+
+class LLMBrainRejectionTests(OphisTestCase):
+    """The prompt for a second attempt shows what the first one was and why
+    it was refused; the prompt for a first attempt says nothing of it."""
+
+    def _sent(self, point):
+        model = FakeModel(["```python\n3\n```"])
+        self.assertEqual(LLMBrain(model).decide(point), "3")
+        return model.prompts[0][-1]["content"]
+
+    def test_a_first_attempt_mentions_no_earlier_attempt(self):
+        sent = self._sent(VolitionPoint(intent="a count", qualname="f"))
+        self.assertNotIn("rejected", sent.lower())
+
+    def test_a_later_attempt_shows_the_rejected_code_and_the_reason(self):
+        point = VolitionPoint(
+            intent="a label maker", qualname="f",
+            rejections=(("lambda plate, number: plate + number",
+                         "the contract check raised TypeError: can only "
+                         "concatenate str (not \"int\") to str"),))
+        sent = self._sent(point)
+        self.assertIn("lambda plate, number: plate + number", sent)
+        self.assertIn("the contract check raised TypeError", sent)
+        self.assertIn("Do not repeat", sent)
+        # The ask itself is still there, and comes before the history.
+        self.assertLess(sent.index("a label maker"), sent.index("lambda plate, number"))
+
+    def test_a_long_rejected_answer_is_cut_and_only_the_last_two_are_shown(self):
+        point = VolitionPoint(
+            intent="a count", qualname="f",
+            rejections=(("first_attempt", "reason one"),
+                        ("x = 1\n" * 2000, "reason two"),
+                        ("third_attempt", "reason three")))
+        sent = self._sent(point)
+        self.assertNotIn("first_attempt", sent)
+        self.assertIn("third_attempt", sent)
+        self.assertIn("reason two", sent)
+        self.assertLess(len(sent), 6000)

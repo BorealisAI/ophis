@@ -63,7 +63,7 @@ without a :meth:`!decide` method makes every posit that reaches it raise
 :exc:`VolitionError`.
 
 The :class:`!VolitionPoint` has these attributes, all of which are strings or
-dictionaries of strings except *contract*:
+dictionaries of strings except *contract* and *rejections*:
 
 ``intent``
    The intent, as a string.
@@ -85,6 +85,15 @@ dictionaries of strings except *contract*:
 
 ``contract``
    The contract (see below), as the object itself, or ``None``.
+
+``rejections``
+   A tuple with one pair ``(code, reason)`` for each earlier attempt at this
+   same resolution whose code was refused, oldest first: the source that the
+   brain returned, and why the engine refused it.  It is empty on the first
+   attempt.  The reason is a sentence: that a check refused the code before it
+   ran, the exception the code raised, that the value does not satisfy the
+   contract, or, for a predicate, that it returned false or the exception it
+   raised.  A brain may ignore it.
 
 A brain may also define the optional methods ``bind_scope(namespace,
 contract)`` and ``unbind_scope()``; if it does, the engine calls them around
@@ -163,9 +172,12 @@ mode.
 
 The engine asks the brain up to *max_attempts* times, which is 3 by default.
 An attempt fails if the brain raises an exception or declines, or if its code
-is rejected, raises, or yields a value that violates the contract.  After the
-last failure the engine raises :exc:`VolitionError` whose message names the
-reason for the last failed attempt.
+is rejected, raises, or yields a value that violates the contract.  An attempt
+whose code was refused is not lost: the next attempt receives the code and the
+reason in :attr:`!rejections`, and the default brain shows the last two to the
+model with the instruction not to repeat them.  A predicate is called once for
+each value.  After the last failure the engine raises :exc:`VolitionError`
+whose message names the reason for the last failed attempt.
 
 .. audit-event:: ophis.posit intent,code,value
 

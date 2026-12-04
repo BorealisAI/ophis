@@ -699,6 +699,33 @@ def _check_contract(value: object, contract) -> bool:
     return True  # not a type, not callable; `_uncheckable` reports these first
 
 
+def _is_predicate(contract) -> bool:
+    """Is `contract` the last case of `_check_contract`: a callable of the
+    program's own, called with the value?"""
+    return (contract is not None and contract is not typing.Any
+            and not _is_callable_annotation(contract)
+            and typing.get_origin(contract) is None
+            and not isinstance(contract, type) and callable(contract))
+
+
+def _contract_failure(value: object, contract) -> str | None:
+    """None when `value` satisfies `contract` (as `_check_contract` judges
+    it); otherwise why not, in words for the brain's next attempt. A predicate
+    is called once, here, and what it raised is part of the reason: "the
+    answer is wrong" teaches nothing, the error it caused does."""
+    if _is_predicate(contract):
+        try:
+            accepted = bool(contract(value))
+        except Exception as e:
+            return f"the contract check raised {type(e).__name__}: {e}"
+        return None if accepted else "the contract check returned false for it"
+    if _check_contract(value, contract):
+        return None
+    from ophis.introspect import describe_contract
+    return (f"its value, {_safe_repr(value)}, does not satisfy the contract: "
+            f"{describe_contract(contract)}")
+
+
 class VolitionEngine:
     """Holds the brain + provenance log a `_resolve_volition` call resolves
     against. Construct directly for explicit control, or go through the
@@ -806,12 +833,18 @@ class VolitionEngine:
                     reason = "brain declined"
                     continue
 
+                # A refused answer is told to the next attempt (the code and
+                # why), so that the brain is not asked the same question with
+                # nothing new to go on. `reason` is for the error message.
                 gate, value = _eval_code(code, namespace)
                 if not gate.passed:
                     reason = f"{gate.gate} gate rejected code {code!r}: {gate.detail}"
+                    point.rejections += ((code, f"the {gate.gate} check refused it: {gate.detail}"),)
                     continue
-                if not _check_contract(value, contract):
+                why = _contract_failure(value, contract)
+                if why is not None:
                     reason = f"value {value!r} failed contract for posit {intent!r}"
+                    point.rejections += ((code, why),)
                     continue
 
                 self.provenance.record(

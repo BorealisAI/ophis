@@ -835,3 +835,124 @@ class VolitionEngineTests(OphisTestCase):
         self.assertIs(iso["holder"].mod, sys)            # ...with its module ref shared
         iso["holder"].hp -= 5
         self.assertEqual(holder.hp, 10)                  # isolation held for the instance
+
+
+class RecordingBrain(ScriptedBrain):
+    """A scripted brain that keeps what each attempt was told about the
+    attempts before it."""
+
+    def __init__(self, codes):
+        super().__init__(codes)
+        self.told = []
+
+    def decide(self, point):
+        self.told.append(tuple(point.rejections))
+        return super().decide(point)
+
+
+class RejectionFeedbackTests(OphisTestCase):
+    """An attempt that is rejected is not thrown away: the next attempt is
+    told the code that was tried and why it was refused."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(volition.uninstall)
+
+    def test_the_first_attempt_is_told_of_no_rejection(self):
+        brain = RecordingBrain(["0.10"])
+        _install(brain)
+        volition._resolve_volition("a rate", _frame(), [])
+        self.assertEqual(brain.told, [()])
+
+    def test_a_value_of_the_wrong_type_is_reported_to_the_next_attempt(self):
+        brain = RecordingBrain(["'about three'", "3"])
+        _install(brain)
+        value = volition._resolve_volition("a count", _frame(), [], contract=int)
+        self.assertEqual(value, 3)
+        self.assertEqual(brain.told[0], ())
+        (code, why), = brain.told[1]
+        self.assertEqual(code, "'about three'")
+        self.assertIn("'about three'", why)
+        self.assertIn("int", why)
+
+    def test_a_predicate_that_says_no_is_reported(self):
+        brain = RecordingBrain(["5.0", "0.5"])
+        _install(brain)
+        value = volition._resolve_volition("a rate", _frame(), [],
+                                           contract=lambda v: 0 <= v <= 1)
+        self.assertEqual(value, 0.5)
+        (code, why), = brain.told[1]
+        self.assertEqual(code, "5.0")
+        self.assertIn("returned false", why)
+
+    def test_the_error_a_predicate_raised_is_reported(self):
+        def joins(value):
+            return value("C", 3) == "C3"
+
+        brain = RecordingBrain(["lambda plate, number: plate + number",
+                                "lambda plate, number: plate + str(number)"])
+        _install(brain)
+        value = volition._resolve_volition("a label maker", _frame(), [], contract=joins)
+        self.assertEqual(value("C", 3), "C3")
+        (code, why), = brain.told[1]
+        self.assertEqual(code, "lambda plate, number: plate + number")
+        self.assertIn("TypeError", why)
+        self.assertIn("can only concatenate str", why)
+
+    def test_a_predicate_is_called_once_for_each_answer(self):
+        seen = []
+
+        def counts(value):
+            seen.append(value)
+            return value == 2
+
+        brain = RecordingBrain(["1", "2"])
+        _install(brain)
+        volition._resolve_volition("a number", _frame(), [], contract=counts)
+        self.assertEqual(seen, [1, 2])
+
+    def test_code_refused_before_it_runs_is_reported(self):
+        brain = RecordingBrain(["__import__('os')", "1"])
+        _install(brain)
+        value = volition._resolve_volition("a number", _frame(), [])
+        self.assertEqual(value, 1)
+        (code, why), = brain.told[1]
+        self.assertEqual(code, "__import__('os')")
+        self.assertIn("__import__", why)
+
+    def test_code_that_raises_when_run_is_reported(self):
+        brain = RecordingBrain(["1 / 0", "1"])
+        _install(brain)
+        value = volition._resolve_volition("a number", _frame(), [])
+        self.assertEqual(value, 1)
+        (code, why), = brain.told[1]
+        self.assertEqual(code, "1 / 0")
+        self.assertIn("ZeroDivisionError", why)
+
+    def test_every_earlier_rejection_is_kept_in_order(self):
+        brain = RecordingBrain(["'a'", "'b'", "3"])
+        _install(brain, max_attempts=3)
+        value = volition._resolve_volition("a count", _frame(), [], contract=int)
+        self.assertEqual(value, 3)
+        self.assertEqual([code for code, why in brain.told[2]], ["'a'", "'b'"])
+
+    def test_one_posit_does_not_carry_rejections_into_the_next(self):
+        brain = RecordingBrain(["'a'", "3", "4"])
+        _install(brain)
+        frame = _frame()
+        volition._resolve_volition("a count", frame, [], contract=int)
+        volition._resolve_volition("a count", frame, [], contract=int)
+        self.assertEqual(brain.told[2], ())
+
+    def test_the_error_message_of_a_failed_posit_is_unchanged(self):
+        brain = RecordingBrain(["'about three'"] * 3)
+        _install(brain, max_attempts=3)
+        with self.assertRaises(VolitionError) as caught:
+            volition._resolve_volition("how many words there are", _frame(), [], contract=int)
+        self.assertIn("unresolved after 3 attempt(s): value 'about three' failed "
+                      "contract for posit 'how many words there are'", str(caught.exception))
+
+    def test_a_brain_that_ignores_rejections_still_works(self):
+        brain = ScriptedBrain(["'a'", "3"])
+        _install(brain)
+        self.assertEqual(volition._resolve_volition("a count", _frame(), [], contract=int), 3)
