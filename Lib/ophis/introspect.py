@@ -68,8 +68,27 @@ def _describe_type(tp: type) -> str:
         sig = _safe_signature(init)
         if sig is not None:
             params = list(sig.parameters.values())[1:]  # drop `self`
-            return f"{tp.__name__}({', '.join(str(p) for p in params)})"
+            return f"{tp.__name__}({', '.join(_param_text(p) for p in params)})"
     return tp.__name__
+
+
+class _Bare:
+    """Prints as the text it holds, with no quotes."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def __repr__(self) -> str:
+        return self.text
+
+
+def _param_text(param: inspect.Parameter) -> str:
+    """One parameter as it is written in source.  Under `from __future__
+    import annotations` an annotation is recorded as a string, which
+    `inspect` would print in quotes (`dx: 'int'`); print it bare."""
+    if isinstance(param.annotation, str):
+        param = param.replace(annotation=_Bare(param.annotation))
+    return str(param)
 
 
 PROMPT_VALUE_CHARS = 2000
@@ -153,7 +172,35 @@ def _describe_callable_annotation(contract: object) -> str:
         return "a callable"
     arg_types, ret_type = args
     arg_names = ", ".join(_type_name(t) for t in arg_types)
-    return f"a function ({arg_names}) -> {_type_name(ret_type)}"
+    signature = f"a function ({arg_names}) -> {_type_name(ret_type)}"
+    # The signature names classes.  A model that is told only the name of a
+    # class it must build guesses the fields; say what each one is, once.
+    shapes = []
+    for tp in _classes_named(list(arg_types) + [ret_type]):
+        shape = _describe_type(tp)
+        if shape != tp.__name__:
+            shapes.append(f"a {tp.__name__} is built as {shape}")
+    if not shapes:
+        return signature
+    return f"{signature}, where {' and '.join(shapes)}"
+
+
+def _classes_named(annotations) -> list[type]:
+    """The classes of the program's own that `annotations` name, each once,
+    in the order they appear, looking inside containers (`list[Hero]`).
+    Built-in types are left out: their names say all there is to say."""
+    found: list[type] = []
+    pending = list(annotations)
+    while pending:
+        annotation = pending.pop(0)
+        inner = typing.get_args(annotation)
+        if inner:
+            pending[:0] = [a for a in inner if a is not Ellipsis]
+            continue
+        if (isinstance(annotation, type) and annotation.__module__ != "builtins"
+                and annotation not in found):
+            found.append(annotation)
+    return found
 
 
 def describe_contract(contract: object) -> str:
@@ -165,7 +212,8 @@ def describe_contract(contract: object) -> str:
         `collections.abc.Callable[...]`) -- detected via `typing.get_origin`
         being `collections.abc.Callable`, which covers both spellings and a
         bare `typing.Callable` too -- -> a readable signature via
-        `_describe_callable_annotation` (e.g. "a function (Hero) -> Hero").
+        `_describe_callable_annotation` (e.g. "a function (Hero) -> Hero,
+        where a Hero is built as Hero(name: str, hp: int)").
         A bare, unsubscripted `collections.abc.Callable` is a plain `type`
         (isinstance-checkable) and falls through to the type branch below
         instead, which already names it correctly.

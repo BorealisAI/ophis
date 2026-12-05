@@ -68,19 +68,19 @@ class IntrospectTests(OphisTestCase):
 
     def test_describe_contract_typed_callable_renders_signature(self):
         result = describe_contract(typing.Callable[[Hero], Hero])
-        self.assertEqual(result, "a function (Hero) -> Hero")
+        self.assertTrue(result.startswith("a function (Hero) -> Hero, where "), result)
 
     def test_describe_contract_typed_callable_multi_arg(self):
         result = describe_contract(typing.Callable[[Hero, int], Hero])
-        self.assertEqual(result, "a function (Hero, int) -> Hero")
+        self.assertTrue(result.startswith("a function (Hero, int) -> Hero, where "), result)
 
     def test_describe_contract_no_arg_callable_shows_empty_arglist(self):
         result = describe_contract(typing.Callable[[], Hero])
-        self.assertEqual(result, "a function () -> Hero")
+        self.assertTrue(result.startswith("a function () -> Hero, where "), result)
 
     def test_describe_contract_collections_abc_callable_subscripted(self):
         result = describe_contract(collections.abc.Callable[[Hero], Hero])
-        self.assertEqual(result, "a function (Hero) -> Hero")
+        self.assertTrue(result.startswith("a function (Hero) -> Hero, where "), result)
 
     def test_describe_contract_bare_typing_callable_is_plain_callable(self):
         self.assertEqual(describe_contract(typing.Callable), "a callable")
@@ -98,3 +98,50 @@ class IntrospectTests(OphisTestCase):
         self.assertIn("Hero", result)
         self.assertIn("list", result)
         self.assertNotIn("a callable", result)
+
+
+class Move:
+    def __init__(self, dx: int, dy: int = 0):
+        self.dx, self.dy = dx, dy
+
+
+class Empty:
+    pass
+
+
+class ContractNamesItsClassesTests(OphisTestCase):
+    """A contract that is a function type names classes.  The model has to be
+    told what those classes are, or it guesses their fields."""
+
+    def test_a_class_named_by_a_function_contract_is_described(self):
+        self.assertEqual(
+            describe_contract(typing.Callable[[dict], Hero]),
+            "a function (dict) -> Hero, where a Hero is built as Hero(name: str, hp: int)")
+
+    def test_a_class_named_twice_is_described_once(self):
+        result = describe_contract(typing.Callable[[Hero], Hero])
+        self.assertEqual(result.count("Hero(name: str, hp: int)"), 1)
+        self.assertTrue(result.startswith("a function (Hero) -> Hero, where "))
+
+    def test_built_in_types_are_only_named(self):
+        self.assertEqual(describe_contract(typing.Callable[[int, dict], float]),
+                         "a function (int, dict) -> float")
+
+    def test_every_class_is_described_in_the_order_it_appears(self):
+        result = describe_contract(typing.Callable[[Move], Hero])
+        self.assertEqual(
+            result,
+            "a function (Move) -> Hero, where a Move is built as "
+            "Move(dx: int, dy: int = 0) and a Hero is built as Hero(name: str, hp: int)")
+
+    def test_a_class_inside_a_container_is_described(self):
+        result = describe_contract(typing.Callable[[list[Hero]], int])
+        self.assertIn("where a Hero is built as Hero(name: str, hp: int)", result)
+
+    def test_a_class_with_nothing_to_show_is_only_named(self):
+        self.assertEqual(describe_contract(typing.Callable[[Empty], int]),
+                         "a function (Empty) -> int")
+
+    def test_the_collections_abc_spelling_is_described_the_same_way(self):
+        self.assertEqual(describe_contract(collections.abc.Callable[[dict], Hero]),
+                         describe_contract(typing.Callable[[dict], Hero]))
