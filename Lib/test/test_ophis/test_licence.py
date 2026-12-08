@@ -199,8 +199,8 @@ class LicenceTests(OphisTestCase):
 
     def test_readme_table_names_real_switches_and_real_sections(self):
         text = self.read("README.rst")
-        table = text.split("\nEvery tool and its switch\n---", 1)[1] \
-                    .split("\n\nUsing another model\n---", 1)[0]
+        table = text.split("\nEvery tool and its switch\n~~~", 1)[1] \
+                    .split("\n\nInstall\n---", 1)[0]
         cmdline = self.read("Doc/using/cmdline.rst")
         library = self.read("Doc/library/ophis.rst")
         switches = set(re.findall(r"-X (ophis_\w+)|\b(OPHIS_[A-Z_]+)", table))
@@ -221,6 +221,49 @@ class LicenceTests(OphisTestCase):
             name = " ".join(row.split("\n     - ")[-1].split())
             with self.subTest(reference=name):
                 self.assertIn(name, titles)
+
+    def test_every_python_example_in_the_readme_is_valid_ophis(self):
+        import textwrap
+        text = self.read("README.rst")
+        blocks = re.findall(r"\.\. code-block:: python\n\n((?:   .*\n|\n)+)", text)
+        self.assertGreaterEqual(len(blocks), 8)
+        for block in blocks:
+            source = textwrap.dedent(block)
+            with self.subTest(example=source.strip().split("\n")[0]):
+                compile(source, "<README.rst>", "exec")
+        self.assertGreaterEqual(sum("posit " in block for block in blocks), 4)
+
+    def test_readme_says_how_the_model_weights_are_fetched(self):
+        install = self.read("README.rst").split("\nInstall\n---", 1)[1] \
+                                          .split("\n\nGoing further\n---", 1)[0]
+        for part in ("**The model weights.**", "downloads them for you",
+                     "--no-model", "ophis -m ophis.setup", "--model ",
+                     "--from FILE --link", "--force-model", "checksum",
+                     "unsloth/gemma-4-12b-it-GGUF"):
+            with self.subTest(part=part):
+                self.assertIn(part, install)
+        setup = self.read("Lib/ophis/setup.py")
+        installer = self.read("Tools/ophis/install.sh")
+        for option in ("--from", "--link"):
+            self.assertIn(f'"{option}"', setup)
+        for option in ("--no-model", "--model", "--force-model"):
+            self.assertIn(f"{option})", installer)
+
+    def test_the_pages_the_readme_links_to_exist(self):
+        text = self.read("README.rst")
+        targets = dict(re.findall(r"(?m)^\.\. _([^:\n]+): (\S+)$", text))
+        self.assertGreaterEqual(len(targets), 6)
+        for name, path in targets.items():
+            with self.subTest(link=name):
+                self.assertEqual(name, path)
+                self.assertTrue((self.fork / path).is_file(), path)
+                self.assertIn(f"`{name}`_", text)
+        # The two pages the README hands over to: their links lead to files.
+        for name in ("design.md", "models.md"):
+            page = self.read("Doc/ophis/" + name)
+            for link in re.findall(r"\]\(([^)#]+)\)", page):
+                with self.subTest(page=name, link=link):
+                    self.assertTrue((self.fork / "Doc" / "ophis" / link).resolve().is_file())
 
     def test_readme_does_not_pass_ophis_off_as_python(self):
         text = self.prose("README.rst")
