@@ -149,10 +149,30 @@ class TestChecks(DoctorTestCase):
         self.assertEqual(self.check("path").status, "ok")
 
     def test_path_warns_with_export_line(self):
+        # An installation: the interpreter is called `ophis`, so its directory
+        # on PATH is what is missing.
+        ophis = self.tmp_path / "ophis"
+        ophis.write_text("")
+        self.setattr(doctor.sys, "executable", str(ophis))
+        self.setattr(doctor.sys, "base_prefix", str(self.tmp_path / "python"))
         self.setattr(doctor.shutil, "which", lambda name: None)
         c = self.check("path")
         self.assertEqual(c.status, "warn")
-        self.assertRegex(c.fix, r'^export PATH="[^"]+:\$PATH"$')
+        self.assertEqual(c.fix, f'export PATH="{self.tmp_path}:$PATH"')
+
+    def test_path_fix_in_a_build_tree_is_a_link(self):
+        # A build tree has `python.exe` or `python` and no `ophis`: putting its
+        # directory on PATH would not give the command.
+        exe = self.tmp_path / "python.exe"
+        exe.write_text("")
+        self.setattr(doctor.sys, "executable", str(exe))
+        self.setattr(doctor.sys, "base_prefix", str(self.tmp_path / "python"))
+        self.setattr(doctor.shutil, "which", lambda name: None)
+        c = self.check("path")
+        self.assertEqual(c.status, "warn")
+        self.assertNotIn("export PATH", c.fix)
+        self.assertTrue(c.fix.startswith(f'ln -s "{exe}" '), c.fix)
+        self.assertIn("/ophis", c.fix)
 
     def test_path_warns_when_another_ophis_wins(self):
         other = self.tmp_path / "ophis"

@@ -190,8 +190,12 @@ def _check_workbench() -> Check:
 def _path_fix() -> str:
     exe = Path(sys.executable)
     sibling = Path(os.path.normpath(Path(sys.base_prefix) / ".." / "bin"))
-    directory = sibling if (sibling / "ophis").exists() else exe.parent
-    return f'export PATH="{directory}:$PATH"'
+    for directory in (sibling, exe.parent):
+        if (directory / "ophis").exists():
+            return f'export PATH="{directory}:$PATH"'
+    # A build tree: the interpreter is `python.exe` or `python`, so no
+    # directory on PATH would give an `ophis` command.  A link does.
+    return f'ln -s "{exe}" DIR/ophis, where DIR is a directory on your PATH'
 
 
 def _check_path() -> Check:
