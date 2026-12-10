@@ -214,11 +214,13 @@ stopped and two of its values, and releases it with `4` for the missing price.
 
     # tool.py
     import json, os, socket
+    from ophis.workbench.channel import socket_path
 
-    os.makedirs(".ophis", mode=0o700, exist_ok=True)
+    path = socket_path()                      # where the program will look for a tool
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     server = socket.socket(socket.AF_UNIX)
-    server.bind(".ophis/workbench.sock")
-    os.chmod(".ophis/workbench.sock", 0o600)
+    server.bind(path)
+    os.chmod(path, 0o600)
     server.listen()
     conn, _ = server.accept()                 # the program connects when it parks
     channel = conn.makefile("rw")
@@ -233,7 +235,7 @@ stopped and two of its values, and releases it with `4` for the missing price.
     print("item is", ask("evaluate", frame_index=0, expr="item")["value"])
     print("amount is", ask("evaluate", frame_index=0, expr="amount")["value"])
     ask("finish", action="resolve", value="4")    # a kiwi costs 4; carry on
-    os.unlink(".ophis/workbench.sock")
+    os.unlink(path)
 
 Start `ophis tool.py` in one terminal and `ophis -X ophis_workbench app.py` in
 another, in the same directory.
@@ -259,7 +261,8 @@ The socket is `OPHIS_WORKBENCH_SOCKET`, else `.ophis/workbench.sock` under the
 directory the workbench was enabled in. A Unix socket path is limited to about
 100 bytes, so when that default is too long both the process and the tool use
 `<temporary directory>/ophis-<uid>/<first 16 hex digits of sha256 of the project
-directory>.sock` instead. The process connects only to a socket and directory
+directory>.sock` instead. `ophis.workbench.channel.socket_path()` returns the
+path either way, which is why the tool above asks it. The process connects only to a socket and directory
 that belong to its user and that others cannot write to, and after connecting it
 checks the peer's user id (`SO_PEERCRED`, or `LOCAL_PEERCRED` on macOS).
 
