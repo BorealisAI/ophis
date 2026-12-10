@@ -52,7 +52,7 @@ run stopped by Ctrl-C or a kill ends with `reason=interrupted`.
 Clone the release into `~/.ophis/src`, check the machine, then install:
 
 ```sh
-git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+git clone --depth 1 --branch ophis-0.7.0 https://github.com/BorealisAI/ophis ~/.ophis/src
 ~/.ophis/src/Tools/ophis/install.sh --preflight-only
 ~/.ophis/src/Tools/ophis/install.sh
 ```
@@ -63,7 +63,7 @@ to write into an existing directory. Rerun only the install command. This line
 does both cases:
 
 ```sh
-[ -d ~/.ophis/src ] || git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+[ -d ~/.ophis/src ] || git clone --depth 1 --branch ophis-0.7.0 https://github.com/BorealisAI/ophis ~/.ophis/src
 ~/.ophis/src/Tools/ophis/install.sh
 ```
 
@@ -76,8 +76,8 @@ The same in one line, through the bootstrap script, which does the clone for
 you:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh -s -- --preflight-only
+curl -fsSL https://raw.githubusercontent.com/BorealisAI/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+curl -fsSL https://raw.githubusercontent.com/BorealisAI/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh -s -- --preflight-only
 ```
 
 Options (all optional; `~/.ophis/src/Tools/ophis/install.sh --help` lists them):
@@ -329,6 +329,6 @@ the lines above point at and run the same command again.
 
 ## Reference
 
-- Using the distribution: https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst
-- The `ophis` package: https://github.com/OWNER/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst
-- The tooling and its switches: https://github.com/OWNER/ophis/blob/ophis-0.7.0/Tools/ophis/README.md
+- Using the distribution: https://github.com/BorealisAI/ophis/blob/ophis-0.7.0/Doc/using/ophis.rst
+- The `ophis` package: https://github.com/BorealisAI/ophis/blob/ophis-0.7.0/Doc/library/ophis.rst
+- The tooling and its switches: https://github.com/BorealisAI/ophis/blob/ophis-0.7.0/Tools/ophis/README.md

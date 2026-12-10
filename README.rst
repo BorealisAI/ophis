@@ -735,7 +735,7 @@ silicon, 12 GB of free disk and, to run the model, 16 GB of memory; nothing
 else has been tested.  One command builds it and puts it, with its model, in
 ``~/.ophis``.  It never uses ``sudo`` and never asks a question::
 
-   curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/BorealisAI/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 From a checkout, ``Tools/ophis/install.sh`` does the same.  To remove it,
 run ``~/.ophis/bin/ophis-uninstall --yes``.

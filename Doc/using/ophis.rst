@@ -71,13 +71,13 @@ downloading the model is extra and depends on the connection.  Afterwards the
 installation uses about 1 GB without the model and about 8 GB with it.  Clone
 the release, check the machine, then install::
 
-   git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+   git clone --depth 1 --branch ophis-0.7.0 https://github.com/BorealisAI/ophis ~/.ophis/src
    ~/.ophis/src/Tools/ophis/install.sh --preflight-only
    ~/.ophis/src/Tools/ophis/install.sh
 
 The same, through a bootstrap script that does the clone::
 
-   curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+   curl -fsSL https://raw.githubusercontent.com/BorealisAI/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 ``--preflight-only`` checks everything and changes nothing.  The install
 command runs for a long time (5 to 15 minutes for the build, and longer for

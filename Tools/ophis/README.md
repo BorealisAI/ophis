@@ -19,13 +19,13 @@ resolves is the same command with every option given. The run takes minutes
 run it in the background. The interpreter's run-time `OPHIS_*` variables
 (`OPHIS_MODELS_DIR`, `OPHIS_SEALED` and the rest) are unset for the install.
 
-    git clone --depth 1 --branch ophis-0.7.0 https://github.com/OWNER/ophis ~/.ophis/src
+    git clone --depth 1 --branch ophis-0.7.0 https://github.com/BorealisAI/ophis ~/.ophis/src
     ~/.ophis/src/Tools/ophis/install.sh --preflight-only
     ~/.ophis/src/Tools/ophis/install.sh
 
 The same through the bootstrap script, `bootstrap.sh` in this directory:
 
-    curl -fsSL https://raw.githubusercontent.com/OWNER/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/BorealisAI/ophis/ophis-0.7.0/Tools/ophis/bootstrap.sh | sh
 
 Use it with uv by giving the path to the interpreter:
 
@@ -51,12 +51,11 @@ step, for people and for coding agents.
 
 ## The public address
 
-Until the project is public, the account name in its address is a placeholder;
-`set-public-address.sh ACCOUNT [REPO]` replaces it in `README.rst`,
-`Doc/using/ophis.rst`, this file, `INSTALL.md`, `bootstrap.sh` and the workflow
-`.github/workflows/ophis-install.yml`, which installs Ophis on a macOS runner.
-It prints the files it changed and is safe to run twice. `--from CURRENT` moves
-a tree that already names an account to another one.
+The public address is `github.com/BorealisAI/ophis`. If it ever moves,
+`set-public-address.sh --from BorealisAI ACCOUNT [REPO]` replaces the account in
+`README.rst`, `Doc/using/ophis.rst`, this file, `INSTALL.md`, `bootstrap.sh` and
+the workflow `.github/workflows/ophis-install.yml`, which installs Ophis on a
+macOS runner. It prints the files it changed and is safe to run twice.
 
 ## Build
 
