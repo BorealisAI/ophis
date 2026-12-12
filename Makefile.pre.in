@@ -2855,7 +2855,7 @@ libinstall:	all $(srcdir)/Modules/xxmodule.c
 	fi
 	$(INSTALL_DATA) `cat pybuilddir.txt`/_sysconfigdata_$(ABIFLAGS)_$(MACHDEP)_$(MULTIARCH).py $(DESTDIR)$(LIBDEST); \
 	$(INSTALL_DATA) `cat pybuilddir.txt`/_sysconfig_vars_$(ABIFLAGS)_$(MACHDEP)_$(MULTIARCH).json $(DESTDIR)$(LIBDEST); \
-	$(INSTALL_DATA) `cat pybuilddir.txt`/build-details.json $(DESTDIR)$(LIBDEST); \
+	$(INSTALL_DATA) `cat pybuilddir.txt`/build-details.json $(DESTDIR)$(LIBDEST)
 	@ # Ophis: license() shows the notice and every licence text.
 	cat $(srcdir)/NOTICE $(srcdir)/LICENSE \
 		$(srcdir)/LICENSE.GPL $(srcdir)/LICENSE-PYTHON \

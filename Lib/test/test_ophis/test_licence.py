@@ -280,6 +280,16 @@ class LicenceTests(OphisTestCase):
                                    "$(srcdir)/LICENSE.GPL", "$(srcdir)/LICENSE-PYTHON",
                                    "$(srcdir)/LICENSE-THIRD-PARTY"])
 
+    def test_the_license_txt_rule_is_a_command_of_its_own(self):
+        # A recipe line that ends with a backslash goes on to the next line,
+        # so a comment placed after it is handed to the shell as a command
+        # and `make install` stops there.
+        lines = self.read("Makefile.pre.in").split("\n")
+        rule = next(i for i, line in enumerate(lines)
+                    if line.startswith("\tcat $(srcdir)/NOTICE"))
+        self.assertTrue(lines[rule - 1].startswith("\t@ #"), lines[rule - 1])
+        self.assertFalse(lines[rule - 2].endswith("\\"), lines[rule - 2])
+
     def test_the_engine_compiled_into_a_build_has_its_notices(self):
         # llama.cpp is not in the tree, but a build contains it: its MIT
         # notices are kept here and go into the installed LICENSE.txt.
